@@ -1,0 +1,201 @@
+"""Pydantic models for VNA-detected FMR: settings, limits, status and traces.
+
+A VNA run holds the field fixed, sweeps the microwave frequency on the VNA,
+and divides each sweep by a background sweep taken at (nominally) zero field,
+as the original ``Sequences/Lerato/FMR_VNA old magnet`` script did.
+"""
+
+from datetime import datetime
+from typing import Literal, Self
+
+from pydantic import Field, field_validator, model_validator
+
+from app.models import (
+    SAVE_FOLDER_PATTERN,
+    SR830_AUX_RANGE_V,
+    SR830_AUX_RESOLUTION_V,
+    RunState,
+    StrictModel,
+    SweepState,
+    reject_reserved_folder_names,
+)
+
+#: S-parameters the VNA may measure. A fixed set, so nothing user-typed ever
+#: reaches a SCPI string.
+SParameter = Literal["S21", "S12", "S11", "S22"]
+
+#: Largest number of points per trace the page may ask for.
+MAX_TRACE_PREVIEW_POINTS = 4000
+
+
+class VnaCalibration(StrictModel):
+    """Field per Aux Out volt for the magnet used with the VNA.
+
+    The defaults are the VNA script's values (984 Oe/V, positive volts give a
+    positive field). They differ from the lock-in setup's defaults, so they
+    are kept separately and are editable.
+    """
+
+    field_per_volt_oe: float = Field(
+        984.0, gt=0, le=1e5, description="Magnet field per Aux Out volt (Oe/V)."
+    )
+    aux_output_inverted: bool = Field(
+        False,
+        description="True when a negative Aux Out voltage gives a positive field.",
+    )
+
+
+class VnaSweepSettings(StrictModel):
+    """Frequency sweep, power and S-parameter applied to the VNA."""
+
+    start_ghz: float = Field(5.5, gt=0, le=67)
+    stop_ghz: float = Field(15.0, gt=0, le=67)
+    points: int = Field(8001, ge=2, le=1_000_001)
+    if_bandwidth_hz: float = Field(
+        10_000,
+        ge=1,
+        le=10_000_000,
+        description="IF bandwidth (Hz); a sweep takes about points / IF bandwidth.",
+    )
+    power_dbm: float = Field(-10.0, ge=-100, le=30)
+    s_parameter: SParameter = "S21"
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        """Require the stop frequency to be above the start."""
+        if self.stop_ghz <= self.start_ghz:
+            raise ValueError("stop_ghz must be greater than start_ghz")
+        return self
+
+
+class VnaRunSettings(StrictModel):
+    """Everything needed for one VNA run: a frequency sweep at each field."""
+
+    sweep: VnaSweepSettings = Field(default_factory=VnaSweepSettings)
+    field_start_oe: float = Field(700.0, ge=-50_000, le=50_000)
+    field_stop_oe: float = Field(2400.0, ge=-50_000, le=50_000)
+    field_step_oe: float = Field(
+        50.0,
+        gt=0,
+        le=50_000,
+        description="Field step (Oe); each field is rounded to a whole Aux Out mV.",
+    )
+    background_field_oe: float = Field(
+        0.0,
+        ge=-50_000,
+        le=50_000,
+        description="Field for the background sweep that every trace is divided by.",
+    )
+    background_wait_ms: int = Field(3000, ge=0, le=600_000)
+    settle_wait_ms: int = Field(
+        4000, ge=0, le=600_000, description="Wait after reaching each field (ms)."
+    )
+    ramp_step_v: float = Field(0.05, ge=0.001, le=1.0)
+    ramp_wait_ms: int = Field(50, ge=0, le=60_000)
+    calibration: VnaCalibration = Field(default_factory=VnaCalibration)
+    file_prefix: str = Field("vna", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+    save_folder: str = Field(
+        "",
+        pattern=SAVE_FOLDER_PATTERN,
+        description="Folder inside data/measurements/vna for this run's files.",
+    )
+
+    @field_validator("save_folder")
+    @classmethod
+    def _check_save_folder(cls, value: str) -> str:
+        """Reject Windows reserved device names (CON, NUL, COM1, ...)."""
+        return reject_reserved_folder_names(value)
+
+    @model_validator(mode="after")
+    def _check_fields(self) -> Self:
+        """The field step must be at least one Aux Out mV."""
+        resolution_oe = SR830_AUX_RESOLUTION_V * self.calibration.field_per_volt_oe
+        if self.field_step_oe < resolution_oe / 2:
+            raise ValueError(
+                f"field_step_oe {self.field_step_oe} Oe is finer than the Aux Out "
+                f"resolution of 1 mV = {resolution_oe:.3g} Oe"
+            )
+        return self
+
+
+class VnaLimits(StrictModel):
+    """Safety limits every VNA run is checked against before it starts."""
+
+    max_aux_voltage_v: float = Field(2.5, gt=0, le=SR830_AUX_RANGE_V)
+    max_field_oe: float = Field(10_000, gt=0)
+    max_ramp_step_v: float = Field(0.1, gt=0, le=1.0)
+    max_power_dbm: float = Field(5.0, le=30)
+    max_points: int = Field(80_000, gt=0)
+
+
+class VnaFieldStep(StrictModel):
+    """One planned field of a VNA run."""
+
+    index: int
+    field_oe: float = Field(description="Nominal field after 1 mV rounding (Oe).")
+    aux_voltage_v: float
+    file_name: str
+
+
+class VnaPreview(StrictModel):
+    """Derived values the page shows before a VNA run starts."""
+
+    steps: list[VnaFieldStep]
+    background_field_oe: float
+    background_aux_voltage_v: float
+    background_file_name: str
+    frequency_step_hz: float
+    estimated_sweep_seconds: float = Field(
+        description="points / IF bandwidth; the VNA adds its own overhead."
+    )
+    estimated_run_seconds: float
+    limit_errors: list[str]
+
+
+class VnaDefaults(StrictModel):
+    """Default VNA settings and limits, for populating the page."""
+
+    settings: VnaRunSettings
+    limits: VnaLimits
+    instrument_mode: Literal["simulated", "hardware"]
+    vna_address_configured: bool
+    data_dir: str
+
+
+class VnaTraceSummary(StrictModel):
+    """State of one field's trace within a run."""
+
+    index: int
+    field_oe: float
+    aux_voltage_v: float
+    state: SweepState
+    file_name: str
+    saved: bool
+
+
+class VnaRunStatus(StrictModel):
+    """State of a VNA run."""
+
+    run_id: str
+    state: RunState
+    started_at: datetime
+    finished_at: datetime | None
+    current_index: int | None
+    background_file_name: str
+    background_saved: bool
+    traces: list[VnaTraceSummary]
+    error: str | None
+    shutdown_errors: list[str]
+    settings: VnaRunSettings
+
+
+class VnaTrace(StrictModel):
+    """A measured trace, decimated by the backend for plotting."""
+
+    index: int
+    field_oe: float
+    total_points: int = Field(description="Points in the saved file.")
+    frequency_ghz: list[float]
+    amplitude_db: list[float] = Field(description="20 log10 |S / S_background|.")
+    real: list[float]
+    imag: list[float]

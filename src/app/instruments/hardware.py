@@ -1,14 +1,15 @@
 """Open the real instruments through PyVISA and NI-VISA."""
 
-from app.config import AppConfig
+from app.config import AppConfig, ConfigError
 from app.instruments.agilent83640b import Agilent83640B
-from app.instruments.base import Lab
+from app.instruments.base import Lab, VnaLab
 from app.instruments.lakeshore425 import (
     SERIAL_BAUD_RATE,
     SERIAL_DATA_BITS,
     LakeShore425,
 )
 from app.instruments.sr830 import SR830
+from app.instruments.vna import RohdeSchwarzVna
 
 _TIMEOUT_MS = 2000
 
@@ -60,6 +61,53 @@ def open_hardware_lab(config: AppConfig) -> Lab:
         lockin=SR830(lockin),
         field_meter=LakeShore425(meter),
         rf_source=Agilent83640B(rf),
+        magnet_aux_channel=config.magnet_aux_channel,
+        close=close,
+    )
+
+
+#: A full 80 000-point sweep at a low IF bandwidth can take minutes.
+_VNA_TIMEOUT_MS = 200_000
+
+
+def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
+    """Open VISA sessions to the SR830 (magnet) and the VNA.
+
+    Raises:
+        ConfigError: if ``FMR_VNA_ADDRESS`` is not set.
+        pyvisa.Error: if an instrument cannot be opened.
+    """
+    if not config.vna_address:
+        raise ConfigError("FMR_VNA_ADDRESS is not set in .env")
+    import pyvisa
+
+    manager = pyvisa.ResourceManager()
+    opened: list[object] = []
+    try:
+        lockin = manager.open_resource(config.sr830_address)
+        opened.append(lockin)
+        vna = manager.open_resource(config.vna_address)
+        opened.append(vna)
+        lockin.timeout = _TIMEOUT_MS
+        lockin.read_termination = "\n"
+        lockin.write_termination = "\n"
+        vna.timeout = _VNA_TIMEOUT_MS
+        vna.read_termination = "\n"
+        vna.write_termination = "\n"
+    except Exception:
+        for resource in opened:
+            resource.close()  # type: ignore[attr-defined]
+        manager.close()
+        raise
+
+    def close() -> None:
+        for resource in (lockin, vna):
+            resource.close()
+        manager.close()
+
+    return VnaLab(
+        lockin=SR830(lockin),
+        vna=RohdeSchwarzVna(vna),
         magnet_aux_channel=config.magnet_aux_channel,
         close=close,
     )

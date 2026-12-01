@@ -1,0 +1,412 @@
+"""The VNA run engine: background sweep, one sweep per field, always shut down safely.
+
+A run:
+
+1. turns the VNA output on and ramps the magnet to the background field;
+2. captures the background sweep and saves it;
+3. for each field: ramps there, waits, captures, divides by the background,
+   and saves the trace;
+4. however it ends (finished, stopped or failed), turns the VNA output off,
+   returns the VNA to continuous sweeping, and ramps the field to zero.
+
+Only one run, lock-in or VNA, is active at a time (:class:`RunGuard`).
+"""
+
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from app.instruments.base import VnaLab
+from app.instruments.magnet import AuxOutMagnet
+from app.models import RunState, SweepState
+from app.run_guard import RunConflictError, RunGuard
+from app.vna_models import (
+    MAX_TRACE_PREVIEW_POINTS,
+    VnaFieldStep,
+    VnaLimits,
+    VnaRunSettings,
+    VnaRunStatus,
+    VnaTrace,
+    VnaTraceSummary,
+)
+from app.vna_processing import (
+    amplitude_db,
+    aux_voltage_for_field,
+    check_vna_limits,
+    decimation_indices,
+    field_for_aux_voltage,
+    frequency_axis_hz,
+    normalize,
+    plan_field_steps,
+)
+from app.vna_storage import (
+    BACKGROUND_HEADER,
+    TRACE_HEADER,
+    VnaTraceStore,
+    background_relative_path,
+)
+
+__all__ = [
+    "RunConflictError",
+    "VnaRunSettingsError",
+    "VnaRunner",
+    "check_vna_limits",
+]
+
+logger = logging.getLogger(__name__)
+
+#: Mode name used with the shared :class:`RunGuard`.
+VNA_MODE = "VNA"
+_MAX_KEPT_RUNS = 20
+
+
+class VnaRunSettingsError(ValueError):
+    """Raised when settings break a safety limit or would overwrite a file."""
+
+    def __init__(self, errors: list[str]) -> None:
+        """Keep every problem so the API can report them together."""
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+class _VnaRun:
+    """Mutable state of one VNA run, guarded by ``lock``."""
+
+    def __init__(self, settings: VnaRunSettings, steps: list[VnaFieldStep]) -> None:
+        self.run_id = uuid.uuid4().hex
+        self.settings = settings
+        self.steps = steps
+        self.lock = threading.Lock()
+        self.state = RunState.RUNNING
+        self.started_at = datetime.now(UTC)
+        self.finished_at: datetime | None = None
+        self.current_index: int | None = None
+        self.background_file_name = background_relative_path(settings)
+        self.background_saved = False
+        self.traces = [
+            VnaTraceSummary(
+                index=s.index,
+                field_oe=s.field_oe,
+                aux_voltage_v=s.aux_voltage_v,
+                state=SweepState.PENDING,
+                file_name=s.file_name,
+                saved=False,
+            )
+            for s in steps
+        ]
+        self.previews: dict[int, VnaTrace] = {}
+        self.error: str | None = None
+        self.shutdown_errors: list[str] = []
+        self.stop_event = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def snapshot(self) -> VnaRunStatus:
+        with self.lock:
+            return VnaRunStatus(
+                run_id=self.run_id,
+                state=self.state,
+                started_at=self.started_at,
+                finished_at=self.finished_at,
+                current_index=self.current_index,
+                background_file_name=self.background_file_name,
+                background_saved=self.background_saved,
+                traces=[t.model_copy() for t in self.traces],
+                error=self.error,
+                shutdown_errors=list(self.shutdown_errors),
+                settings=self.settings,
+            )
+
+    def set_trace(self, index: int, **changes: object) -> None:
+        with self.lock:
+            self.traces[index] = self.traces[index].model_copy(update=changes)
+
+
+class VnaRunner:
+    """Starts VNA runs, tracks their status, and serializes access to the lab."""
+
+    def __init__(
+        self,
+        lab_factory: Callable[[], VnaLab],
+        store: VnaTraceStore,
+        limits: VnaLimits,
+        guard: RunGuard,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """Create a runner; the lab is opened lazily on first use."""
+        self._lab_factory = lab_factory
+        self._lab: VnaLab | None = None
+        self._store = store
+        self._limits = limits
+        self._guard = guard
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._runs: dict[str, _VnaRun] = {}
+        self._order: list[str] = []
+
+    @property
+    def limits(self) -> VnaLimits:
+        """The active VNA safety limits."""
+        return self._limits
+
+    def _get_lab(self) -> VnaLab:
+        if self._lab is None:
+            self._lab = self._lab_factory()
+        return self._lab
+
+    def identify(self) -> dict[str, str]:
+        """Return identification strings for the SR830 and the VNA.
+
+        Raises:
+            RunConflictError: if any run is active.
+            Exception: whatever the instrument layer raises.
+        """
+        with self._lock:
+            owner = self._guard.owner
+            if owner is not None:
+                raise RunConflictError(f"instruments are busy with a {owner} run")
+            lab = self._get_lab()
+            return {"lockin": lab.lockin.identify(), "vna": lab.vna.identify()}
+
+    def start(self, settings: VnaRunSettings) -> VnaRunStatus:
+        """Validate ``settings`` and start a run in a background thread.
+
+        Raises:
+            VnaRunSettingsError: if a limit is broken or a file name is taken.
+            RunConflictError: if any run (lock-in or VNA) is active.
+        """
+        errors = check_vna_limits(settings, self._limits)
+        steps, _ = plan_field_steps(settings)
+        if not steps:
+            errors.append("the field plan is empty")
+        names = [background_relative_path(settings)] + [s.file_name for s in steps]
+        if len(set(names)) != len(names):
+            errors.append("two fields give the same file name")
+        errors.extend(f"{name} already exists" for name in self._store.existing(names))
+        if errors:
+            raise VnaRunSettingsError(errors)
+        with self._lock:
+            self._guard.claim(VNA_MODE)
+            try:
+                lab = self._get_lab()
+                run = _VnaRun(settings, steps)
+                self._runs[run.run_id] = run
+                self._order.append(run.run_id)
+                while len(self._order) > _MAX_KEPT_RUNS:
+                    del self._runs[self._order.pop(0)]
+                run.thread = threading.Thread(
+                    target=self._execute, args=(run, lab), name=f"vna-{run.run_id[:8]}"
+                )
+                run.thread.start()
+            except Exception:
+                self._guard.release(VNA_MODE)
+                raise
+        return run.snapshot()
+
+    def status(self, run_id: str) -> VnaRunStatus:
+        """Return a run's status.
+
+        Raises:
+            KeyError: if the run is unknown.
+        """
+        return self._runs[run_id].snapshot()
+
+    def latest_run_id(self) -> str | None:
+        """Return the most recent run's ID, if any."""
+        with self._lock:
+            return self._order[-1] if self._order else None
+
+    def stop(self, run_id: str) -> None:
+        """Ask the run to stop; it then shuts down safely.
+
+        Raises:
+            KeyError: if the run is unknown.
+        """
+        self._runs[run_id].stop_event.set()
+
+    def wait(self, run_id: str, timeout_s: float | None = None) -> VnaRunStatus:
+        """Block until the run's thread ends (for tests and the smoke check)."""
+        run = self._runs[run_id]
+        if run.thread is not None:
+            run.thread.join(timeout_s)
+        return run.snapshot()
+
+    def trace(self, run_id: str, index: int, max_points: int) -> VnaTrace:
+        """Return a measured trace, decimated to at most ``max_points``.
+
+        Raises:
+            KeyError: if the run or the trace is unknown or not yet measured.
+            ValueError: if ``max_points`` is outside 1..MAX_TRACE_PREVIEW_POINTS.
+        """
+        if not 1 <= max_points <= MAX_TRACE_PREVIEW_POINTS:
+            raise ValueError(f"max_points must be 1-{MAX_TRACE_PREVIEW_POINTS}")
+        run = self._runs[run_id]
+        with run.lock:
+            preview = run.previews[index]
+        keep = decimation_indices(len(preview.frequency_ghz), max_points)
+        return preview.model_copy(
+            update={
+                "frequency_ghz": [preview.frequency_ghz[i] for i in keep],
+                "amplitude_db": [preview.amplitude_db[i] for i in keep],
+                "real": [preview.real[i] for i in keep],
+                "imag": [preview.imag[i] for i in keep],
+            }
+        )
+
+    # The run thread -----------------------------------------------------
+
+    def _execute(self, run: _VnaRun, lab: VnaLab) -> None:
+        settings = run.settings
+        magnet: AuxOutMagnet | None = None
+        final_state = RunState.FINISHED
+        try:
+            magnet = AuxOutMagnet(lab.lockin, lab.magnet_aux_channel)
+            lab.vna.configure(settings.sweep)
+            lab.vna.set_output(True)
+            axis = frequency_axis_hz(
+                settings.sweep.start_ghz * 1e9,
+                settings.sweep.stop_ghz * 1e9,
+                settings.sweep.points,
+            )
+            background = self._measure_background(run, lab, magnet, axis)
+            if background is not None:
+                for step in run.steps:
+                    if run.stop_event.is_set():
+                        break
+                    self._measure_field(run, lab, magnet, step, axis, background)
+            if run.stop_event.is_set():
+                final_state = RunState.STOPPED
+        except Exception as exc:
+            logger.exception("VNA run %s failed", run.run_id)
+            final_state = RunState.FAILED
+            with run.lock:
+                run.error = f"{type(exc).__name__}: {exc}"
+            if run.current_index is not None:
+                run.set_trace(run.current_index, state=SweepState.FAILED)
+        finally:
+            shutdown_errors = self._safe_shutdown(lab, magnet, settings)
+            with run.lock:
+                run.shutdown_errors = shutdown_errors
+                if shutdown_errors:
+                    final_state = RunState.FAILED
+                run.state = final_state
+                run.finished_at = datetime.now(UTC)
+                run.current_index = None
+            self._guard.release(VNA_MODE)
+
+    def _ramp(self, run: _VnaRun, magnet: AuxOutMagnet, volts: float) -> bool:
+        settings = run.settings
+        return magnet.ramp_to(
+            volts,
+            settings.ramp_step_v,
+            settings.ramp_wait_ms / 1000,
+            self._sleep,
+            should_abort=run.stop_event.is_set,
+        )
+
+    def _measure_background(
+        self, run: _VnaRun, lab: VnaLab, magnet: AuxOutMagnet, axis: list[float]
+    ) -> list[complex] | None:
+        settings = run.settings
+        volts = aux_voltage_for_field(
+            settings.background_field_oe, settings.calibration
+        )
+        if not self._ramp(run, magnet, volts):
+            return None
+        self._sleep(settings.background_wait_ms / 1000)
+        if run.stop_event.is_set():
+            return None
+        background = lab.vna.capture()
+        if len(background) != len(axis):
+            raise ValueError(
+                f"VNA returned {len(background)} points; expected {len(axis)}"
+            )
+        field = field_for_aux_voltage(volts, settings.calibration)
+        self._store.write_rows(
+            run.background_file_name,
+            BACKGROUND_HEADER,
+            [
+                (hz, field, b.real, b.imag)
+                for hz, b in zip(axis, background, strict=True)
+            ],
+        )
+        with run.lock:
+            run.background_saved = True
+        return background
+
+    def _measure_field(
+        self,
+        run: _VnaRun,
+        lab: VnaLab,
+        magnet: AuxOutMagnet,
+        step: VnaFieldStep,
+        axis: list[float],
+        background: list[complex],
+    ) -> None:
+        with run.lock:
+            run.current_index = step.index
+        run.set_trace(step.index, state=SweepState.MEASURING)
+        if not self._ramp(run, magnet, step.aux_voltage_v):
+            run.set_trace(step.index, state=SweepState.STOPPED)
+            return
+        self._sleep(run.settings.settle_wait_ms / 1000)
+        if run.stop_event.is_set():
+            run.set_trace(step.index, state=SweepState.STOPPED)
+            return
+        raw = lab.vna.capture()
+        normalized = normalize(raw, background)
+        db = amplitude_db(normalized)
+        self._store.write_rows(
+            step.file_name,
+            TRACE_HEADER,
+            [
+                (hz, step.field_oe, a, n.imag, n.real, r.real, r.imag)
+                for hz, a, n, r in zip(axis, db, normalized, raw, strict=True)
+            ],
+        )
+        keep = decimation_indices(len(axis), MAX_TRACE_PREVIEW_POINTS)
+        preview = VnaTrace(
+            index=step.index,
+            field_oe=step.field_oe,
+            total_points=len(axis),
+            frequency_ghz=[axis[i] / 1e9 for i in keep],
+            amplitude_db=[db[i] for i in keep],
+            real=[normalized[i].real for i in keep],
+            imag=[normalized[i].imag for i in keep],
+        )
+        with run.lock:
+            run.previews[step.index] = preview
+        run.set_trace(step.index, state=SweepState.COMPLETE, saved=True)
+
+    def _safe_shutdown(
+        self, lab: VnaLab, magnet: AuxOutMagnet | None, settings: VnaRunSettings
+    ) -> list[str]:
+        """Turn the VNA output off, release it, ramp to zero; report failures."""
+        errors: list[str] = []
+        steps: list[tuple[str, Callable[[], object]]] = [
+            ("VNA output off", lambda: lab.vna.set_output(False)),
+            ("VNA continuous sweep", lab.vna.release),
+        ]
+        if magnet is not None:
+            steps.append(
+                (
+                    "field ramp-down",
+                    lambda: magnet.ramp_to(
+                        0.0,
+                        settings.ramp_step_v,
+                        settings.ramp_wait_ms / 1000,
+                        self._sleep,
+                    ),
+                )
+            )
+        else:
+            errors.append("field ramp-down: magnet state unknown, Aux Out not changed")
+        for label, action in steps:
+            try:
+                action()
+            except Exception as exc:
+                logger.exception("VNA shutdown step %s failed", label)
+                errors.append(f"{label}: {type(exc).__name__}: {exc}")
+        return errors

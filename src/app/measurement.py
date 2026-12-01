@@ -25,6 +25,7 @@ from app.models import (
     SweepState,
     SweepSummary,
 )
+from app.run_guard import RunConflictError, RunGuard
 from app.sr830_tables import (
     TIME_CONSTANTS,
     TIME_CONSTANTS_PER_STEP,
@@ -33,13 +34,13 @@ from app.sr830_tables import (
 from app.storage import SweepStore, sweep_relative_path
 from app.sweep_plan import aux_step_v, plan_sweeps
 
+__all__ = ["MeasurementRunner", "RunConflictError", "RunSettingsError", "check_limits"]
+
 logger = logging.getLogger(__name__)
 
 _MAX_KEPT_RUNS = 20
-
-
-class RunConflictError(RuntimeError):
-    """Raised when a run is requested while another is active."""
+#: Mode name used with the shared :class:`RunGuard`.
+LOCKIN_MODE = "lock-in"
 
 
 class RunSettingsError(ValueError):
@@ -164,8 +165,13 @@ class MeasurementRunner:
         store: SweepStore,
         limits: Limits,
         sleep: Callable[[float], None] = time.sleep,
+        guard: RunGuard | None = None,
     ) -> None:
-        """Create a runner; the lab is opened lazily on first use."""
+        """Create a runner; the lab is opened lazily on first use.
+
+        ``guard`` is shared with the VNA runner so only one run of either
+        kind is active at a time; a private guard is used when omitted.
+        """
         self._lab_factory = lab_factory
         self._lab: Lab | None = None
         self._store = store
@@ -175,6 +181,7 @@ class MeasurementRunner:
         self._runs: dict[str, _Run] = {}
         self._order: list[str] = []
         self._identities: dict[str, str] | None = None
+        self._guard = guard or RunGuard()
 
     @property
     def limits(self) -> Limits:
@@ -204,6 +211,9 @@ class MeasurementRunner:
                 return dict(self._identities)
             if self._active() is not None:
                 raise RunConflictError("instruments are busy with a run")
+            owner = self._guard.owner
+            if owner is not None:
+                raise RunConflictError(f"instruments are busy with a {owner} run")
             lab = self._get_lab()
             self._identities = {
                 "lockin": lab.lockin.identify(),
@@ -230,16 +240,23 @@ class MeasurementRunner:
         with self._lock:
             if self._active() is not None:
                 raise RunConflictError("a run is already active")
-            lab = self._get_lab()
-            run = _Run(settings, names)
-            self._runs[run.run_id] = run
-            self._order.append(run.run_id)
-            while len(self._order) > _MAX_KEPT_RUNS:
-                del self._runs[self._order.pop(0)]
-            run.thread = threading.Thread(
-                target=self._execute, args=(run, lab), name=f"run-{run.run_id[:8]}"
-            )
-            run.thread.start()
+            self._guard.claim(LOCKIN_MODE)
+            try:
+                lab = self._get_lab()
+                run = _Run(settings, names)
+                self._runs[run.run_id] = run
+                self._order.append(run.run_id)
+                while len(self._order) > _MAX_KEPT_RUNS:
+                    del self._runs[self._order.pop(0)]
+                run.thread = threading.Thread(
+                    target=self._execute,
+                    args=(run, lab),
+                    name=f"run-{run.run_id[:8]}",
+                )
+                run.thread.start()
+            except Exception:
+                self._guard.release(LOCKIN_MODE)
+                raise
         return run.snapshot(0)
 
     def status(self, run_id: str, since: int = 0) -> RunStatus:
@@ -320,6 +337,7 @@ class MeasurementRunner:
                 run.state = final_state
                 run.finished_at = datetime.now(UTC)
                 run.current_sweep = None
+            self._guard.release(LOCKIN_MODE)
 
     def _measure_sweep(
         self,

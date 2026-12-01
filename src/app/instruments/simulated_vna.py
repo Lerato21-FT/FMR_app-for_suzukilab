@@ -1,0 +1,190 @@
+"""Simulated SR830 (magnet) and VNA producing a synthetic FMR transmission dip.
+
+The VNA's transmission is a cable-like background times ``1 - depth * L(f)``,
+where ``L`` is a complex Lorentzian centred on the in-plane Kittel frequency
+for the present field. Dividing by a background taken at zero field leaves
+``1 - depth`` on resonance. Used by tests, ``make verify`` and
+``FMR_INSTRUMENTS=simulated``; nothing here opens a VISA session.
+"""
+
+import cmath
+import math
+import random
+from dataclasses import dataclass, field
+
+from app.instruments.base import VnaLab
+from app.models import LockInSettings
+from app.vna_models import VnaCalibration, VnaSweepSettings
+from app.vna_processing import field_for_aux_voltage, frequency_axis_hz
+
+#: g muB / h for g = 1, in GHz per Oe (CODATA: 1.39962449 MHz/G).
+_GHZ_PER_OE_PER_G = 1.39962449e-3
+
+
+@dataclass
+class SimulatedVnaSample:
+    """Sample parameters for the synthetic resonance."""
+
+    g_factor: float = 2.0
+    meff_emu_cc: float = 140.0
+    linewidth_hwhm_ghz: float = 0.05
+    depth: float = 0.2
+    noise: float = 1e-5
+
+
+@dataclass
+class _VnaState:
+    calibration: VnaCalibration
+    sample: SimulatedVnaSample
+    rng: random.Random
+    magnet_channel: int = 1
+    aux_v: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])
+    sweep: VnaSweepSettings = field(default_factory=VnaSweepSettings)
+    rf_on: bool = False
+    continuous: bool = True
+    captures: int = 0
+    fail_on_capture: int | None = None
+    commands: list[str] = field(default_factory=list)
+
+    def field_oe(self) -> float:
+        return field_for_aux_voltage(
+            self.aux_v[self.magnet_channel - 1], self.calibration
+        )
+
+
+def kittel_frequency_ghz(field_oe: float, sample: SimulatedVnaSample) -> float:
+    """In-plane Kittel frequency (GHz) for the simulated sample, 0 if none."""
+    h = abs(field_oe)
+    product = h * (h + 4 * math.pi * sample.meff_emu_cc)
+    if product <= 0:
+        return 0.0
+    return sample.g_factor * _GHZ_PER_OE_PER_G * math.sqrt(product)
+
+
+class SimulatedMagnetLockIn:
+    """Simulated SR830 used only for its Aux Out (the magnet)."""
+
+    def __init__(self, state: _VnaState) -> None:
+        """Attach to the shared simulated state."""
+        self._state = state
+
+    def identify(self) -> str:
+        """Return a simulated identification string."""
+        return "Simulated,SR830,0,1.0"
+
+    def configure(self, settings: LockInSettings) -> None:
+        """Accept settings (unused in VNA mode)."""
+        del settings
+
+    def set_sine_amplitude(self, volts_rms: float) -> None:
+        """Accept a sine amplitude (unused in VNA mode)."""
+        del volts_rms
+
+    def set_aux_output(self, channel: int, volts: float) -> None:
+        """Set a simulated Aux Out."""
+        self._state.commands.append(f"AUXV {channel},{volts:.3f}")
+        self._state.aux_v[channel - 1] = volts
+
+    def read_aux_output(self, channel: int) -> float:
+        """Return a simulated Aux Out."""
+        return self._state.aux_v[channel - 1]
+
+    def read_signal(self) -> tuple[float, float]:
+        """Return zeros: VNA mode never reads the lock-in signal."""
+        return 0.0, 0.0
+
+
+class SimulatedVna:
+    """Simulated R&S VNA."""
+
+    def __init__(self, state: _VnaState) -> None:
+        """Attach to the shared simulated state."""
+        self._state = state
+
+    def identify(self) -> str:
+        """Return a simulated identification string."""
+        return "Simulated,ZNB,0,1.0"
+
+    def configure(self, sweep: VnaSweepSettings) -> None:
+        """Store the sweep and switch to single-sweep mode."""
+        self._state.commands.append("configure")
+        self._state.sweep = sweep
+        self._state.continuous = False
+
+    def set_output(self, enabled: bool) -> None:
+        """Turn the simulated RF output on or off."""
+        self._state.commands.append(f"output {enabled}")
+        self._state.rf_on = enabled
+
+    def capture(self) -> list[complex]:
+        """Return background x (1 - depth x Lorentzian) plus a little noise.
+
+        Raises:
+            RuntimeError: on the capture numbered ``fail_on_capture`` (tests).
+        """
+        state = self._state
+        state.captures += 1
+        state.commands.append("capture")
+        if state.fail_on_capture == state.captures:
+            raise RuntimeError("simulated capture failure")
+        sweep = state.sweep
+        axis = frequency_axis_hz(
+            sweep.start_ghz * 1e9, sweep.stop_ghz * 1e9, sweep.points
+        )
+        sample = state.sample
+        f_res = kittel_frequency_ghz(state.field_oe(), sample)
+        width = sample.linewidth_hwhm_ghz
+        trace = []
+        for hz in axis:
+            ghz = hz / 1e9
+            # Cable-like background: falling magnitude and a 2 ns delay.
+            background = (0.5 - 0.01 * ghz) * cmath.exp(-2j * math.pi * ghz * 2.0)
+            response = 1.0
+            if state.rf_on and f_res > 0:
+                response = 1.0 - sample.depth * width / (width + 1j * (ghz - f_res))
+            noise = complex(
+                state.rng.gauss(0, sample.noise), state.rng.gauss(0, sample.noise)
+            )
+            if not state.rf_on:
+                background = 0.0
+            trace.append(background * response + noise)
+        return trace
+
+    def release(self) -> None:
+        """Return to continuous sweeping."""
+        self._state.commands.append("release")
+        self._state.continuous = True
+
+
+@dataclass
+class SimulatedVnaLab:
+    """A simulated VNA lab plus direct access to its state for tests."""
+
+    lab: VnaLab
+    state: _VnaState
+
+
+def create_simulated_vna_lab(
+    calibration: VnaCalibration | None = None,
+    sample: SimulatedVnaSample | None = None,
+    magnet_aux_channel: int = 1,
+    seed: int = 1,
+) -> SimulatedVnaLab:
+    """Build a simulated SR830 and VNA sharing one state.
+
+    ``calibration`` should match the run's ``VnaCalibration`` so the
+    simulated field equals the field the run asks for.
+    """
+    state = _VnaState(
+        calibration=calibration or VnaCalibration(),
+        sample=sample or SimulatedVnaSample(),
+        rng=random.Random(seed),  # noqa: S311 - simulation noise, not security
+        magnet_channel=magnet_aux_channel,
+    )
+    lab = VnaLab(
+        lockin=SimulatedMagnetLockIn(state),
+        vna=SimulatedVna(state),
+        magnet_aux_channel=magnet_aux_channel,
+        close=lambda: None,
+    )
+    return SimulatedVnaLab(lab=lab, state=state)

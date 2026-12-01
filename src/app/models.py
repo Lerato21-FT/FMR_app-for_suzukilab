@@ -31,6 +31,18 @@ _WINDOWS_RESERVED = frozenset(
 )
 
 
+def reject_reserved_folder_names(value: str) -> str:
+    """Return ``value`` unless a folder name in it is reserved on Windows.
+
+    Raises:
+        ValueError: if a segment is CON, NUL, COM1 and the like.
+    """
+    for segment in filter(None, value.split("/")):
+        if segment.split(".")[0].lower() in _WINDOWS_RESERVED:
+            raise ValueError(f"'{segment}' is a reserved name on Windows")
+    return value
+
+
 class StrictModel(BaseModel):
     """Base model that rejects unknown fields and non-finite numbers."""
 
@@ -170,10 +182,7 @@ class RunSettings(StrictModel):
     @classmethod
     def _check_save_folder(cls, value: str) -> str:
         """Reject Windows reserved device names (CON, NUL, COM1, ...)."""
-        for segment in filter(None, value.split("/")):
-            if segment.split(".")[0].lower() in _WINDOWS_RESERVED:
-                raise ValueError(f"'{segment}' is a reserved name on Windows")
-        return value
+        return reject_reserved_folder_names(value)
 
     @model_validator(mode="after")
     def _check_sweep(self) -> Self:

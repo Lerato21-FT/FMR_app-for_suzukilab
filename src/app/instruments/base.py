@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.models import LockInSettings
+from app.vna_models import VnaSweepSettings
 
 
 class VisaResource(Protocol):
@@ -90,5 +91,39 @@ class Lab:
     lockin: LockIn
     field_meter: FieldMeter
     rf_source: RFSource
+    magnet_aux_channel: int
+    close: Callable[[], None]
+
+
+class VectorNetworkAnalyzer(Protocol):
+    """VNA measuring one S-parameter over a frequency sweep."""
+
+    def identify(self) -> str:
+        """Return the identification string."""
+        ...
+
+    def configure(self, sweep: VnaSweepSettings) -> None:
+        """Apply the frequency sweep, IF bandwidth, power and S-parameter."""
+        ...
+
+    def set_output(self, enabled: bool) -> None:
+        """Turn the RF output on or off."""
+        ...
+
+    def capture(self) -> list[complex]:
+        """Trigger one sweep, wait for it, and return the complex trace."""
+        ...
+
+    def release(self) -> None:
+        """Return the VNA to continuous sweeping for front-panel use."""
+        ...
+
+
+@dataclass
+class VnaLab:
+    """The instruments one VNA run uses: the SR830 (magnet) and the VNA."""
+
+    lockin: LockIn
+    vna: VectorNetworkAnalyzer
     magnet_aux_channel: int
     close: Callable[[], None]

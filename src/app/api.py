@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import Path as PathParam
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from starlette.types import Scope
 
 from app.config import PROJECT_ROOT, AppConfig
-from app.instruments.base import Lab
+from app.instruments.base import Lab, VnaLab
 from app.instruments.simulated import create_simulated_lab
+from app.instruments.simulated_vna import create_simulated_vna_lab
 from app.measurement import MeasurementRunner, RunConflictError, RunSettingsError
 from app.models import (
     Defaults,
@@ -25,8 +27,23 @@ from app.models import (
     RunStatus,
 )
 from app.preview import preview_run
+from app.run_guard import RunGuard
 from app.sr830_tables import SENSITIVITIES, TIME_CONSTANTS
 from app.storage import SweepStore
+from app.vna_measurement import VnaRunner, VnaRunSettingsError
+from app.vna_models import (
+    MAX_TRACE_PREVIEW_POINTS,
+    VnaDefaults,
+    VnaPreview,
+    VnaRunSettings,
+    VnaRunStatus,
+    VnaTrace,
+)
+from app.vna_processing import preview_vna_run
+from app.vna_storage import VnaTraceStore
+
+#: VNA files go in this sub-folder of the data directory.
+VNA_SUBFOLDER = "vna"
 
 logger = logging.getLogger(__name__)
 
@@ -67,25 +84,57 @@ def default_lab_factory(config: AppConfig) -> Callable[[], Lab]:
     )
 
 
+def default_vna_lab_factory(config: AppConfig) -> Callable[[], VnaLab]:
+    """Return a factory for the VNA lab selected by ``config.instrument_mode``."""
+    if config.instrument_mode == "hardware":
+        from app.instruments.hardware import open_hardware_vna_lab
+
+        return lambda: open_hardware_vna_lab(config)
+    return lambda: (
+        create_simulated_vna_lab(magnet_aux_channel=config.magnet_aux_channel).lab
+    )
+
+
+def _relative_to_project(path: Path) -> str:
+    """Show ``path`` relative to the repository when it is inside it."""
+    path = path.resolve()
+    if path.is_relative_to(PROJECT_ROOT):
+        path = path.relative_to(PROJECT_ROOT)
+    return path.as_posix()
+
+
 def create_app(
     config: AppConfig | None = None,
     lab_factory: Callable[[], Lab] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    vna_lab_factory: Callable[[], VnaLab] | None = None,
 ) -> FastAPI:
-    """Build the FastAPI app (tests inject a config, lab and fast sleep)."""
+    """Build the FastAPI app (tests inject a config, labs and fast sleep)."""
     config = config or AppConfig.from_env()
+    guard = RunGuard()  # one run at a time across lock-in and VNA modes
     runner = MeasurementRunner(
         lab_factory=lab_factory or default_lab_factory(config),
         store=SweepStore(config.data_dir),
         limits=config.limits,
         sleep=sleep,
+        guard=guard,
+    )
+    vna_data_dir = config.data_dir / VNA_SUBFOLDER
+    vna_runner = VnaRunner(
+        lab_factory=vna_lab_factory or default_vna_lab_factory(config),
+        store=VnaTraceStore(vna_data_dir),
+        limits=config.vna_limits,
+        guard=guard,
+        sleep=sleep,
     )
     app = FastAPI(
         title="FMR acquisition",
-        description="Runs lock-in detected, field-swept FMR measurements.",
-        version="0.1.0",
+        description="Runs field-swept lock-in FMR and frequency-swept VNA FMR "
+        "measurements.",
+        version="0.2.0",
     )
     app.state.runner = runner
+    app.state.vna_runner = vna_runner
     app.state.config = config
 
     @app.get("/api/settings/defaults")
@@ -187,6 +236,104 @@ def create_app(
             return runner.status(run_id)
         except KeyError as exc:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown run") from exc
+
+    # VNA mode -------------------------------------------------------------
+
+    @app.get("/api/vna/defaults")
+    def get_vna_defaults() -> VnaDefaults:
+        """Default VNA run settings and the active VNA safety limits."""
+        return VnaDefaults(
+            settings=VnaRunSettings(),
+            limits=vna_runner.limits,
+            instrument_mode=config.instrument_mode,
+            vna_address_configured=bool(config.vna_address),
+            data_dir=_relative_to_project(vna_data_dir),
+        )
+
+    @app.post("/api/vna/preview")
+    def post_vna_preview(settings: VnaRunSettings) -> VnaPreview:
+        """Planned fields and Aux Out voltages, duration and limit problems."""
+        return preview_vna_run(settings, vna_runner.limits)
+
+    @app.get("/api/vna/instruments")
+    def get_vna_instruments() -> InstrumentsStatus:
+        """Instrument mode, addresses and identification strings (VNA mode)."""
+        addresses = {
+            "lockin": config.sr830_address,
+            "vna": config.vna_address or "(FMR_VNA_ADDRESS not set)",
+        }
+        try:
+            identities = vna_runner.identify()
+            error = None
+        except RunConflictError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except Exception as exc:
+            logger.exception("VNA instrument identification failed")
+            identities = {}
+            error = f"{type(exc).__name__}: {exc}"
+        return InstrumentsStatus(
+            mode=config.instrument_mode,
+            instruments=[
+                InstrumentInfo(
+                    role=role,
+                    address=address,
+                    identity=identities.get(role),
+                    error=error,
+                )
+                for role, address in addresses.items()
+            ],
+        )
+
+    @app.post("/api/vna/runs", status_code=status.HTTP_201_CREATED)
+    def post_vna_run(settings: VnaRunSettings) -> VnaRunStatus:
+        """Start a VNA run (422 if unsafe or a file exists, 409 if a run is active)."""
+        try:
+            return vna_runner.start(settings)
+        except VnaRunSettingsError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
+            ) from exc
+        except RunConflictError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+    @app.get("/api/vna/runs/latest")
+    def get_latest_vna_run() -> VnaRunStatus:
+        """The most recent VNA run (404 if none has started)."""
+        run_id = vna_runner.latest_run_id()
+        if run_id is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no VNA run has started")
+        return vna_runner.status(run_id)
+
+    @app.get("/api/vna/runs/{run_id}")
+    def get_vna_run(run_id: str) -> VnaRunStatus:
+        """VNA run state and per-field trace summaries."""
+        try:
+            return vna_runner.status(run_id)
+        except KeyError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown run") from exc
+
+    @app.post("/api/vna/runs/{run_id}/stop", status_code=status.HTTP_202_ACCEPTED)
+    def post_vna_stop(run_id: str) -> VnaRunStatus:
+        """Stop the run after the VNA output is off and the field is ramped down."""
+        try:
+            vna_runner.stop(run_id)
+            return vna_runner.status(run_id)
+        except KeyError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown run") from exc
+
+    @app.get("/api/vna/runs/{run_id}/traces/{index}")
+    def get_vna_trace(
+        run_id: str,
+        index: Annotated[int, PathParam(ge=0, le=100_000)],
+        max_points: Annotated[int, Query(ge=1, le=MAX_TRACE_PREVIEW_POINTS)] = 2000,
+    ) -> VnaTrace:
+        """One measured trace, decimated by the backend for plotting."""
+        try:
+            return vna_runner.trace(run_id, index, max_points)
+        except KeyError as exc:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "unknown run or trace not measured yet"
+            ) from exc
 
     app.mount(
         "/vendor",

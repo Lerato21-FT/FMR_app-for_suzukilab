@@ -2,12 +2,13 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from app.models import Limits
+from app.vna_models import VnaLimits
 
 #: Repository root: ``src/app/config.py`` -> two levels up from ``src``.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +36,10 @@ class AppConfig:
     data_dir: Path
     limits: Limits
     analysis_url: str = DEFAULT_ANALYSIS_URL
+    #: VISA address of the VNA, e.g. ``TCPIP::<ip>::hislip0::INSTR``; empty
+    #: until set in ``.env`` (needed only in hardware mode).
+    vna_address: str = ""
+    vna_limits: VnaLimits = field(default_factory=VnaLimits)
 
     @classmethod
     def from_env(
@@ -61,6 +66,13 @@ class AppConfig:
                 max_ramp_step_v=_float(env, "FMR_MAX_RAMP_STEP_V", 0.1),
                 max_points_per_sweep=_int(env, "FMR_MAX_POINTS_PER_SWEEP", 20_000),
             )
+            vna_limits = VnaLimits(
+                max_aux_voltage_v=_float(env, "FMR_VNA_MAX_AUX_VOLTAGE_V", 2.5),
+                max_field_oe=limits.max_field_oe,
+                max_ramp_step_v=limits.max_ramp_step_v,
+                max_power_dbm=_float(env, "FMR_VNA_MAX_POWER_DBM", 5.0),
+                max_points=_int(env, "FMR_VNA_MAX_POINTS", 80_000),
+            )
         except ValueError as exc:
             raise ConfigError(f"invalid safety limit: {exc}") from exc
         return cls(
@@ -76,6 +88,8 @@ class AppConfig:
             analysis_url=resolve_analysis_url(
                 env.get("FMR_ANALYSIS_URL", "").strip() or DEFAULT_ANALYSIS_URL
             ),
+            vna_address=env.get("FMR_VNA_ADDRESS", "").strip(),
+            vna_limits=vna_limits,
         )
 
 

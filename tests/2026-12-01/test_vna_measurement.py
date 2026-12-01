@@ -38,7 +38,11 @@ def fast_settings(**changes):
 def make_runner(tmp_path, sim=None, guard=None, sleep=lambda _s: None):
     sim = sim or create_simulated_vna_lab()
     runner = VnaRunner(
-        lambda: sim.lab, VnaTraceStore(tmp_path), VnaLimits(), guard or RunGuard(), sleep
+        lambda: sim.lab,
+        VnaTraceStore(tmp_path),
+        VnaLimits(),
+        guard or RunGuard(),
+        sleep,
     )
     return runner, sim
 
