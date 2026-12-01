@@ -35,4 +35,9 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 12. **[COMPLETE in tests 2026-11-11]** An "Open data analysis ↗" button at the bottom of the Run quadrant opens the analysis app (`Desktop/FMR_webapp/EE292-part-1`) in a new tab. Its address is `FMR_ANALYSIS_URL` in `.env` (default `http://127.0.0.1:8765`), validated as local only. Tests: `tests/2026-11-11/test_analysis_link.py`.
 
+13. **[COMPLETE in simulation 2026-12-01; not run on hardware or seen in a browser]** VNA FMR acquisition inside this app (`vna.html`), built from `Sequences/Lerato/FMR_VNA old magnet/`. It shares the `.venv`, the SR830 Aux Out magnet control and one run guard with lock-in mode, so the two can never run together. Background sweep at 0 Oe, then one normalized sweep per field, saved as CSV under `data/measurements/vna/`. The VNA output is turned off and the field ramped to zero on every exit. Tests are in `tests/2026-12-01/` (all failed before the implementation existed), and `make smoke` runs a simulated VNA run. See `notes/2026-12-01.md`.
+   - **Open questions:** (a) Is the VNA an R&S ZNB/ZNA, and what is its address (`FMR_VNA_ADDRESS`)? (b) The VNA script used 984 Oe/V, positive volts giving a positive field, while lock-in mode uses 996.3 Oe/V inverted. Which is right for each setup? (c) Confirm the VNA limits: 2.5 V Aux Out, +5 dBm, 80 000 points. (d) Should VNA mode read the Lake Shore field instead of the nominal Aux Out × Oe/V?
+
+14. **[QUEUED]** One acquisition page where the user chooses lock-in FMR or VNA FMR (merge the two pages). Then a VNA analysis web app.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

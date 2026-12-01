@@ -105,6 +105,42 @@ browser never runs an old `app.js` or `styles.css` against a new `index.html`.
 that every run setting and every element the script uses exists. The page has
 not been checked in a real browser yet (task 5, `make browser`).
 
+## VNA mode
+
+A second acquisition mode for frequency-swept FMR with a Rohde & Schwarz VNA,
+replacing `Sequences/Lerato/FMR_VNA old magnet/`. It lives in the same app
+and `.venv`, so it shares the dependencies, the SR830 driver, `AuxOutMagnet`
+ramping, the save-folder rules and `make verify`.
+
+| Module | Role |
+|---|---|
+| `run_guard.py` | `RunGuard`: one owner ("lock-in" or "VNA") at a time. `create_app` builds one guard and gives it to both runners, because both modes drive the same Kepco supply through the SR830 Aux Out |
+| `vna_models.py` | `VnaRunSettings` (sweep, fields, background, waits, ramp, `VnaCalibration`, save folder), `VnaLimits`, preview, status and trace models. `s_parameter` is a `Literal`, so no free text reaches SCPI |
+| `vna_processing.py` | Field ↔ Aux Out (1 mV rounding), the field plan, `check_vna_limits`, the frequency axis, `normalize` (S / S_background), `amplitude_db`, decimation and the preview |
+| `vna_measurement.py` | `VnaRunner`: background sweep, then one sweep per field; saves each file as it goes; `_safe_shutdown` (VNA output off, continuous sweep, ramp to 0) runs on every exit; then the guard is released |
+| `vna_storage.py` | `VnaTraceStore` (a `SweepStore` subclass, so the same outside-the-directory refusal and no-overwrite rules) writes CSVs under `data/measurements/vna/` |
+| `instruments/vna.py` | `RohdeSchwarzVna`: the SCPI from the old script; `configure` never turns RF on |
+| `instruments/simulated_vna.py` | Simulated SR830 and VNA: cable-like background × (1 − depth · Lorentzian) at the in-plane Kittel frequency |
+| `instruments/hardware.py` | `open_hardware_vna_lab`: SR830 plus VNA (`FMR_VNA_ADDRESS`, 200 s timeout) |
+
+Routes are under `/api/vna/`: `defaults`, `preview`, `instruments`, `runs`
+(POST), `runs/latest`, `runs/{id}`, `runs/{id}/stop` and
+`runs/{id}/traces/{index}?max_points=` (at most 4000). A VNA run returns 409
+while a lock-in run is active, and the reverse.
+
+Runs keep only a decimated preview of each trace (at most 4000 points) in
+memory. The full trace is on disk. The page `vna.html`/`vna.js` uses the
+same four-quadrant layout and styles. It draws normalized amplitude and the
+real and imaginary parts, and computes nothing. The **Lock-in FMR / VNA FMR**
+links in both headers are the mode switch, the first step toward the
+combined acquisition page. Tests are in `tests/2026-12-01/`, and `make smoke`
+also runs `vna_smoke_check.py`.
+
+VNA mode uses the nominal field (Aux Out × Oe/V) and doesn't read the
+Lake Shore. Its calibration (984 Oe/V, not inverted) is separate from
+lock-in mode's (996.3 Oe/V, inverted) until the lab confirms which magnet and
+supply each setup uses.
+
 ## Browser
 
 The rest of this section describes the earlier analysis app and is rewritten

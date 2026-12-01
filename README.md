@@ -14,6 +14,12 @@ the lock-in signal:
   - X and θ at that reference frequency are the FMR signal.
 - **Lake Shore 425** gaussmeter (serial): reads back the field.
 
+It also has a second mode, **VNA FMR** (`vna.html`, see
+[VNA measurements](#vna-measurements)). At each fixed field, a Rohde & Schwarz
+VNA sweeps the frequency and measures S21. The two modes share the magnet,
+so only one run of either kind can be active at a time. Switch between them
+with the **Lock-in FMR / VNA FMR** buttons at the top of the page.
+
 The app runs on the lab's Windows computer and is served only on
 `127.0.0.1`. The backend does every calculation; the page displays the
 results and the live data.
@@ -181,13 +187,69 @@ Every run is checked against these before any command is sent. Set them in
 
 The defaults are placeholders until the lab confirms its values.
 
+## VNA measurements
+
+Open `http://127.0.0.1:8766/vna.html`, or click **VNA FMR** at the top of
+the page. This mode replaces `Sequences/Lerato/FMR_VNA old magnet/main.py`.
+
+**Instruments.** The SR830's Aux Out programs the Kepco supply, as in lock-in
+mode. A Rohde & Schwarz VNA (ZNB/ZNA family) is reached over HiSLIP. Set its
+address in `.env`:
+
+```text
+FMR_VNA_ADDRESS=TCPIP::<vna-ip>::hislip0::INSTR
+```
+
+**A run:**
+1. The VNA is configured: start and stop frequency, points, IF bandwidth,
+   power, S-parameter, single-sweep mode. Then its output is turned on.
+2. The magnet ramps to the background field (default 0 Oe), the app waits,
+   and the background sweep is captured and saved.
+3. For each field from start to stop: ramp, wait (default 4 s), capture, then
+   divide by the background in the backend and save.
+4. However the run ends (finished, stopped or failed), the VNA output is
+   turned off, the VNA returns to continuous sweeping, and the field ramps
+   to zero. The original script left the magnet at its last voltage.
+
+**Fields.** Each field is converted to an Aux Out voltage with the VNA
+calibration, by default **984 Oe/V, not inverted** (the script's values),
+and rounded to 1 mV. The page shows the resulting voltage and nominal field.
+VNA mode doesn't read the gaussmeter, so the saved field is the nominal field
+from that conversion.
+
+**Saved data** goes to `data/measurements/vna/<save folder>/` (gitignored),
+and files are never overwritten:
+
+- `<prefix>-background.csv`: `Frequency_Hz, Field_Oe, Raw_Real, Raw_Imag`.
+- `<prefix>-<index>-<field>Oe.csv`, one per field (e.g.
+  `vna-003-+0738.0Oe.csv`): `Frequency_Hz, Field_Oe, Norm_Amp_dB, Imag_Part,
+  Real_Part, Raw_Real, Raw_Imag`. The first four columns are the old
+  script's; `Norm_* = S / S_background` and `Norm_Amp_dB = 20 log10 |S / S_background|`.
+
+**Plots.** The page shows the normalized amplitude (dB) and the real and
+imaginary parts against frequency for the selected field. For plotting, the
+backend thins each trace to at most 2000 points. The files keep every point.
+
+**Safety limits** (in `.env`). `FMR_MAX_FIELD_OE` and `FMR_MAX_RAMP_STEP_V`
+from the table above also apply.
+
+| Variable | Default |
+|---|---|
+| `FMR_VNA_MAX_AUX_VOLTAGE_V` | 2.5 V |
+| `FMR_VNA_MAX_POWER_DBM` | 5 dBm |
+| `FMR_VNA_MAX_POINTS` | 80000 |
+
+A sweep takes at least points ÷ IF bandwidth: 8 s for 80 000 points at
+10 kHz. The preview shows the estimated run time.
+
 ## Developing
 
 `make help` lists every target. The main ones:
 
-- `make verify`: the gate. It runs Ruff, the pytest suite, and a smoke check
-  that starts the app and runs a short simulated sweep over HTTP. It uses
-  simulated instruments and never opens a VISA session.
+- `make verify`: the gate. It runs Ruff, the pytest suite, and smoke checks
+  that start the app and run a short simulated lock-in sweep and a short
+  simulated VNA run over HTTP. It uses simulated instruments and never opens
+  a VISA session.
 - `make test TEST_PATHS=tests/2026-11-04/test_measurement.py`: run selected
   tests.
 - `make fmt`: format the code. `make lint`: check without changing anything.
