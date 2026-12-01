@@ -1,0 +1,326 @@
+// VNA page: draws and handles interaction. Every derived value (field plan,
+// Aux Out voltages, limits, normalized traces, dB amplitudes, decimation)
+// comes from the API.
+"use strict";
+
+const form = document.getElementById("settings");
+const els = {
+  mode: document.getElementById("mode"),
+  instruments: document.getElementById("instruments"),
+  identify: document.getElementById("identify"),
+  connection: document.getElementById("connection"),
+  addressWarning: document.getElementById("address-warning"),
+  dataDir: document.getElementById("data-dir"),
+  traceSelect: document.getElementById("trace-select"),
+  start: document.getElementById("start"),
+  stop: document.getElementById("stop"),
+  runStatus: document.getElementById("run-status"),
+  runErrors: document.getElementById("run-errors"),
+  previewErrors: document.getElementById("preview-errors"),
+  previewSummary: document.getElementById("preview-summary"),
+  previewRows: document.querySelector("#preview-table tbody"),
+};
+
+const PLOT_POINTS = 2000;
+let run = null;            // latest VnaRunStatus
+let pollTimer = null;
+let followLatest = true;
+let drawnKey = null;       // "runId:index" of the trace on screen
+
+// ---------- form <-> JSON --------------------------------------------------
+
+function flatten(obj, prefix = "") {
+  const out = {};
+  for (const [key, value] of Object.entries(obj)) {
+    const name = prefix ? `${prefix}.${key}` : key;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      Object.assign(out, flatten(value, name));
+    } else {
+      out[name] = value;
+    }
+  }
+  return out;
+}
+
+function fillForm(settings) {
+  const values = flatten(settings);
+  for (const input of form.elements) {
+    if (!input.name || !(input.name in values)) continue;
+    if (input.type === "checkbox") input.checked = Boolean(values[input.name]);
+    else input.value = values[input.name];
+  }
+}
+
+function readForm() {
+  const settings = {};
+  for (const input of form.elements) {
+    if (!input.name) continue;
+    let value;
+    if (input.type === "checkbox") value = input.checked;
+    else if (input.type === "number") value = input.value === "" ? null : Number(input.value);
+    else value = input.value;
+    const path = input.name.split(".");
+    let node = settings;
+    for (const key of path.slice(0, -1)) node = node[key] ??= {};
+    node[path.at(-1)] = value;
+  }
+  return settings;
+}
+
+// ---------- API helpers ----------------------------------------------------
+
+const NOT_RUNNING =
+  "Can't reach the app. Is `make run` (or `make run-sim`) still running? " +
+  "Start it again in Git Bash, then reload this page.";
+
+async function api(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  } catch {
+    els.connection.hidden = false;
+    const error = new Error(NOT_RUNNING);
+    error.detail = NOT_RUNNING;
+    throw error;
+  }
+  els.connection.hidden = true;
+  const text = await response.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status}`);
+    error.status = response.status;
+    error.detail = body?.detail ??
+      `HTTP ${response.status} ${response.statusText}: ${text.slice(0, 200) || "no details"}`;
+    throw error;
+  }
+  return body;
+}
+
+function describeError(err) {
+  const detail = err?.detail;
+  if (!detail) return [`Page error: ${err?.message ?? err}`];
+  if (typeof detail === "string") return [detail];
+  return detail.map((d) =>
+    typeof d === "string" ? d : `${(d.loc || []).slice(1).join(".")}: ${d.msg}`
+  );
+}
+
+function showList(list, items) {
+  list.replaceChildren(...items.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+}
+
+function cell(text) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  return td;
+}
+
+// ---------- preview --------------------------------------------------------
+
+let previewTimer = null;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 300);
+}
+
+function showSummary(pairs) {
+  els.previewSummary.replaceChildren(...pairs.flatMap(([term, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = term;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+}
+
+async function updatePreview() {
+  if (run?.state === "running") return;
+  try {
+    const preview = await api("/api/vna/preview", { method: "POST", body: JSON.stringify(readForm()) });
+    showList(els.previewErrors, preview.limit_errors);
+    showSummary([
+      ["Fields", String(preview.steps.length)],
+      ["Background", `${preview.background_field_oe.toFixed(1)} Oe (${preview.background_aux_voltage_v} V)`],
+      ["Frequency step", `${(preview.frequency_step_hz / 1e6).toFixed(4)} MHz`],
+      ["Sweep time ≥", `${preview.estimated_sweep_seconds.toFixed(1)} s`],
+      ["Run time ≈", `${(preview.estimated_run_seconds / 60).toFixed(1)} min`],
+    ]);
+    els.previewRows.replaceChildren(...preview.steps.map((s) => {
+      const tr = document.createElement("tr");
+      tr.append(cell(s.index), cell(s.field_oe.toFixed(1)), cell(s.aux_voltage_v.toFixed(3)), cell("planned"), cell(s.file_name));
+      return tr;
+    }));
+  } catch (err) {
+    showList(els.previewErrors, describeError(err));
+    showSummary([]);
+    els.previewRows.replaceChildren();
+  }
+}
+
+// ---------- run control ----------------------------------------------------
+
+async function startRun() {
+  showList(els.runErrors, []);
+  try {
+    const status = await api("/api/vna/runs", { method: "POST", body: JSON.stringify(readForm()) });
+    followLatest = true;
+    drawnKey = null;
+    applyStatus(status);
+    poll();
+  } catch (err) {
+    showList(els.runErrors, describeError(err));
+  }
+}
+
+async function stopRun() {
+  if (!run) return;
+  try {
+    applyStatus(await api(`/api/vna/runs/${run.run_id}/stop`, { method: "POST" }));
+  } catch (err) {
+    showList(els.runErrors, describeError(err));
+  }
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!run) return;
+  try {
+    applyStatus(await api(`/api/vna/runs/${run.run_id}`));
+  } catch (err) {
+    showList(els.runErrors, describeError(err));
+    if (err.status === 404) {
+      els.runStatus.textContent = "The app restarted; this run's status is gone. Saved files are kept.";
+      run = null;
+      setRunning(false);
+      return;
+    }
+  }
+  if (run?.state === "running") pollTimer = setTimeout(poll, 1000);
+}
+
+function setRunning(running) {
+  els.start.disabled = running;
+  els.stop.disabled = !running;
+  for (const input of form.elements) if (input.name) input.disabled = running;
+}
+
+function applyStatus(status) {
+  run = status;
+  const running = status.state === "running";
+  setRunning(running);
+  const done = status.traces.filter((t) => t.state === "complete").length;
+  els.runStatus.textContent =
+    `Run ${status.state}: ${done} of ${status.traces.length} fields measured` +
+    (status.background_saved ? "" : " (background not yet measured)") + ".";
+  const problems = [];
+  if (status.error) problems.push(status.error);
+  problems.push(...status.shutdown_errors.map((e) => `Shutdown: ${e}`));
+  showList(els.runErrors, problems);
+
+  els.previewRows.replaceChildren(...status.traces.map((t) => {
+    const tr = document.createElement("tr");
+    if (t.index === status.current_index) tr.className = "current";
+    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
+    return tr;
+  }));
+
+  const measured = status.traces.filter((t) => t.state === "complete");
+  const previous = els.traceSelect.value;
+  els.traceSelect.replaceChildren(...measured.map((t) => {
+    const option = document.createElement("option");
+    option.value = String(t.index);
+    option.textContent = `${t.field_oe.toFixed(1)} Oe`;
+    return option;
+  }));
+  if (measured.length) {
+    els.traceSelect.value = followLatest || !previous ? String(measured.at(-1).index) : previous;
+    draw();
+  }
+}
+
+// ---------- plots ----------------------------------------------------------
+
+async function draw() {
+  if (!run || els.traceSelect.value === "") return;
+  if (!window.Plotly) {
+    els.runStatus.textContent += " (Plotly missing: run make vendor)";
+    return;
+  }
+  const index = Number(els.traceSelect.value);
+  const key = `${run.run_id}:${index}`;
+  if (key === drawnKey) return;
+  let trace;
+  try {
+    trace = await api(`/api/vna/runs/${run.run_id}/traces/${index}?max_points=${PLOT_POINTS}`);
+  } catch (err) {
+    showList(els.runErrors, describeError(err));
+    return;
+  }
+  drawnKey = key;
+  const style = getComputedStyle(document.documentElement);
+  const color = style.getPropertyValue("--text").trim();
+  const accent = style.getPropertyValue("--accent").trim();
+  const danger = style.getPropertyValue("--danger").trim();
+  const layout = (title, yTitle) => ({
+    title: { text: title, font: { size: 13 } },
+    margin: { l: 65, r: 15, t: 30, b: 40 },
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    font: { color },
+    legend: { orientation: "h", y: 1.12, x: 1, xanchor: "right" },
+    xaxis: { title: { text: "f (GHz)" }, gridcolor: "rgba(128,128,128,0.2)" },
+    yaxis: { title: { text: yTitle }, gridcolor: "rgba(128,128,128,0.2)" },
+  });
+  const line = (y, name, lineColor) => ({
+    x: trace.frequency_ghz, y, name, mode: "lines", line: { color: lineColor, width: 1 },
+  });
+  const config = { responsive: true, displaylogo: false };
+  const title = `${trace.field_oe.toFixed(1)} Oe · ${trace.frequency_ghz.length} of ${trace.total_points} points shown`;
+  Plotly.react("amplitude-plot", [line(trace.amplitude_db, "|S/S_bg|", accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
+  Plotly.react("complex-plot", [line(trace.imag, "Imag", accent), line(trace.real, "Real", danger)], layout("Normalized S, real and imaginary parts", "S / S_bg"), config);
+}
+
+// ---------- instruments ----------------------------------------------------
+
+async function identify() {
+  els.instruments.textContent = "Identifying…";
+  try {
+    const info = await api("/api/vna/instruments");
+    els.instruments.textContent = info.instruments
+      .map((i) => `${i.role} @ ${i.address}: ${i.identity ?? i.error ?? "unknown"}`)
+      .join(" · ");
+  } catch (err) {
+    els.instruments.textContent = describeError(err).join(" ");
+  }
+}
+
+// ---------- start-up -------------------------------------------------------
+
+async function init() {
+  const defaults = await api("/api/vna/defaults");
+  els.mode.textContent = `${defaults.instrument_mode} instruments`;
+  els.dataDir.textContent = defaults.data_dir;
+  els.addressWarning.hidden = !(defaults.instrument_mode === "hardware" && !defaults.vna_address_configured);
+  fillForm(defaults.settings);
+  form.addEventListener("input", schedulePreview);
+  form.addEventListener("submit", (event) => event.preventDefault());
+  els.start.addEventListener("click", startRun);
+  els.stop.addEventListener("click", stopRun);
+  els.identify.addEventListener("click", identify);
+  els.traceSelect.addEventListener("change", () => { followLatest = false; draw(); });
+  updatePreview();
+  try {
+    const latest = await api("/api/vna/runs/latest");
+    applyStatus(latest);
+    if (latest.state === "running") poll();
+  } catch {
+    // No VNA run has started yet; nothing to restore.
+  }
+}
+
+init().catch((err) => showList(els.runErrors, describeError(err)));

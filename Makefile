@@ -29,6 +29,7 @@ FMR_PORT ?= 8766
 TEST_PATHS ?= tests
 FORMAT_PATHS ?= src tests
 SMOKE := tests/2026-11-04/smoke_check.py
+SMOKE_VNA := tests/2026-12-01/vna_smoke_check.py
 
 # Keep every tool cache inside the repository.
 export PIP_CACHE_DIR := $(CURDIR)/.cache/pip
@@ -51,7 +52,7 @@ help:
 	'  test            Run pytest (TEST_PATHS=... selects files)' \
 	'  lint            Ruff checks and format check, changing nothing' \
 	'  fmt             Format Python in place (FORMAT_PATHS=... selects files)' \
-	'  smoke           Start the app, run a short simulated sweep over HTTP, stop' \
+	'  smoke           Start the app, run short simulated lock-in and VNA runs over HTTP' \
 	'  vendor          Fetch the pinned Plotly file and check its hash' \
 	'  hardware-check  Identify the real instruments (*IDN?) without changing outputs' \
 	'  review          Check patch whitespace and show git status' \
@@ -104,6 +105,7 @@ fmt: install
 
 smoke: install vendor
 	FMR_INSTRUMENTS=simulated PYTHONPATH=src $(PY) $(SMOKE)
+	FMR_INSTRUMENTS=simulated PYTHONPATH=src $(PY) $(SMOKE_VNA)
 
 verify: lint test smoke
 
