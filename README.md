@@ -215,15 +215,35 @@ sets the VNA's trigger to free run itself, so a VNA left on manual trigger
 still works.
 
 **A run:**
-1. The VNA is configured: start and stop frequency, points, IF bandwidth,
-   power, S-parameter, single-sweep mode. Then its output is turned on.
-2. The magnet ramps to the background field (default 0 Oe), the app waits,
-   and the background sweep is captured and saved.
-3. For each field from start to stop: ramp, wait (default 4 s), capture, then
-   divide by the background in the backend and save.
-4. However the run ends (finished, stopped or failed), the VNA output is
-   turned off, the VNA returns to continuous sweeping, and the field ramps
-   to zero. The original script left the magnet at its last voltage.
+1. The run's settings, the instruments' identities and the app version are
+   saved to `<prefix>-settings.json`.
+2. The VNA is configured: start and stop frequency, points, IF bandwidth,
+   power, averages, S-parameter, free-run trigger, single-sweep mode. Then
+   its output is turned on.
+3. For each field from start to stop:
+   - **Background "before every field"** (the default): the magnet ramps to
+     the background field (default 0 Oe), the app waits, and a fresh
+     background is captured and saved. This cancels slow drift.
+   - Ramp to the field, wait (default 4 s), capture, then in the backend
+     divide by the background and by the previous field's normalized trace
+     (the field difference), and save.
+
+   With **background "once, at the start"**, one background is taken before
+   the first field instead, as the original script did.
+4. However the run ends (finished, stopped or failed), any pending VNA
+   operation is aborted, the VNA output is turned off and read back, the VNA
+   returns to continuous sweeping, and the field ramps to zero. The original
+   script left the magnet at its last voltage.
+
+**Seeing a weak signal.** Noise falls as √(IF bandwidth) and as 1/√(averages);
+both make a trace take longer (about points ÷ IF bandwidth × averages). More
+power helps too, up to `FMR_VNA_MAX_POWER_DBM`. A narrower span with fewer
+points keeps each sweep short. **Averages** (1 = off) makes the VNA sweep N
+times per trace and average them; the average is cleared before every
+field. The **field difference** plot, 20 log10 |N_i / N_(i−1)|, cancels
+anything that doesn't change with field (drift, cable ripple): a resonance
+that moves with field shows as a dip at this field's resonance next to a
+peak at the previous field's.
 
 **Fields.** Each field is converted to an Aux Out voltage with the VNA
 calibration, by default **984 Oe/V, not inverted** (the script's values),
@@ -234,15 +254,24 @@ from that conversion.
 **Saved data** goes to `data/measurements/vna/<save folder>/` (gitignored),
 and files are never overwritten:
 
-- `<prefix>-background.csv`: `Frequency_Hz, Field_Oe, Raw_Real, Raw_Imag`.
+- `<prefix>-settings.json`: every run setting (power, IF bandwidth,
+  averages, background mode, calibration, ...), the VNA and SR830 `*IDN?`
+  strings, the start time and the app's git branch and commit.
+- Backgrounds: `<prefix>-<index>-background.csv`, one per field (e.g.
+  `vna-003-background.csv`), or `<prefix>-background.csv` once per run.
+  Columns: `Frequency_Hz, Field_Oe, Raw_Real, Raw_Imag`.
 - `<prefix>-<index>-<field>Oe.csv`, one per field (e.g.
   `vna-003-+0738.0Oe.csv`): `Frequency_Hz, Field_Oe, Norm_Amp_dB, Imag_Part,
-  Real_Part, Raw_Real, Raw_Imag`. The first four columns are the old
-  script's; `Norm_* = S / S_background` and `Norm_Amp_dB = 20 log10 |S / S_background|`.
+  Real_Part, Raw_Real, Raw_Imag, Diff_Amp_dB`. The first four columns are the
+  old script's; `Norm_* = S / S_background` (that field's own background in
+  the default mode), `Norm_Amp_dB = 20 log10 |S / S_background|`, and
+  `Diff_Amp_dB = 20 log10 |N_i / N_(i−1)|`, the normalized trace divided by
+  the previous measured field's (`nan` for the first field).
 
-**Plots.** The page shows the normalized amplitude (dB) and the real and
-imaginary parts against frequency for the selected field. For plotting, the
-backend thins each trace to at most 2000 points. The files keep every point.
+**Plots.** The page shows, for the selected field, either the normalized
+amplitude or the field difference (dB; the **Show** menu), and the real and
+imaginary parts against frequency. For plotting, the backend thins each
+trace to at most 2000 points. The files keep every point.
 
 **Safety limits** (in `.env`). `FMR_MAX_FIELD_OE` and `FMR_MAX_RAMP_STEP_V`
 from the table above also apply.
@@ -252,9 +281,12 @@ from the table above also apply.
 | `FMR_VNA_MAX_AUX_VOLTAGE_V` | 2.5 V |
 | `FMR_VNA_MAX_POWER_DBM` | 5 dBm |
 | `FMR_VNA_MAX_POINTS` | 80000 |
+| `FMR_VNA_MAX_AVERAGES` | 1000 |
 
-A sweep takes at least points ÷ IF bandwidth: 8 s for 80 000 points at
-10 kHz. The preview shows the estimated run time.
+A trace takes at least points ÷ IF bandwidth × averages: 8 s for 80 000
+points at 10 kHz with no averaging, 64 s for 2001 points at 500 Hz with 16
+averages. A background per field doubles the sweeps. The preview shows the
+estimated run time. The VISA timeout for a capture grows with it.
 
 ## Developing
 

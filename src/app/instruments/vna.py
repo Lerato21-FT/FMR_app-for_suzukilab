@@ -12,12 +12,16 @@ with these differences:
 - ``configure`` sets the trigger source to free run (``TRIG1:SEQ:SOUR IMM``).
   The lab's ZNB43 was left on MAN, so every triggered sweep waited for the
   front-panel key and ``*OPC?`` timed out (2026-12-02).
+- ``configure`` sets VNA averaging: one trigger runs ``averages`` sweeps
+  (``SENS1:SWE:COUN``) and the VNA averages them (``SENS1:AVER``).
+  ``capture`` clears the average first and stretches the VISA timeout to
+  cover every averaged sweep.
 - The trace is read with ``query`` and parsed here. Besides ``write`` and
-  ``query``, the driver uses the VISA resource's ``clear`` (device clear) in
-  :meth:`RohdeSchwarzVna.abort`.
+  ``query``, the driver uses the session's ``timeout`` and ``clear`` (device
+  clear, in :meth:`RohdeSchwarzVna.abort`).
 """
 
-from app.instruments.base import VisaResource
+from app.instruments.base import VisaSession
 from app.vna_models import VnaSweepSettings
 
 #: Name of the VNA trace that carries the measured S-parameter.
@@ -40,12 +44,28 @@ DIAGNOSTIC_QUERIES = (
 )
 
 
+#: Shortest VISA timeout for a capture (ms); longer averaged sweeps get more.
+MIN_CAPTURE_TIMEOUT_MS = 200_000
+
+
+def capture_timeout_ms(sweep: VnaSweepSettings) -> int:
+    """Return a VISA timeout that comfortably covers one averaged capture.
+
+    The estimate is points / IF bandwidth per sweep, times the number of
+    averaged sweeps; the timeout allows three times that plus a minute, and
+    never less than :data:`MIN_CAPTURE_TIMEOUT_MS`.
+    """
+    expected_s = sweep.points / sweep.if_bandwidth_hz * sweep.averages
+    return max(MIN_CAPTURE_TIMEOUT_MS, round((3 * expected_s + 60) * 1000))
+
+
 class RohdeSchwarzVna:
     """R&S VNA, channel 1, one trace."""
 
-    def __init__(self, resource: VisaResource) -> None:
-        """Wrap an open VISA resource."""
+    def __init__(self, resource: VisaSession) -> None:
+        """Wrap an open VISA session."""
         self._resource = resource
+        self._capture_timeout_ms = MIN_CAPTURE_TIMEOUT_MS
 
     def identify(self) -> str:
         """Return the ``*IDN?`` string."""
@@ -81,8 +101,13 @@ class RohdeSchwarzVna:
             # Create the trace and show it in diagram 1.
             write(f"CALC1:PAR:SDEF '{TRACE_NAME}', '{sweep.s_parameter}'")
             write(f"DISP:WIND1:TRAC1:FEED '{TRACE_NAME}'")
+        # Averaging: one trigger runs `averages` sweeps, which the VNA averages.
+        write(f"SENS1:AVER:COUN {sweep.averages:d}")
+        write("SENS1:AVER ON" if sweep.averages > 1 else "SENS1:AVER OFF")
+        write(f"SENS1:SWE:COUN {sweep.averages:d}")
         write("TRIG1:SEQ:SOUR IMM")  # free run: INIT1:IMM starts the sweep
         write("INIT1:CONT OFF")  # sweep only when triggered
+        self._capture_timeout_ms = capture_timeout_ms(sweep)
 
     def _trace_names(self) -> set[str]:
         """Return the names of the traces defined in channel 1.
@@ -112,11 +137,16 @@ class RohdeSchwarzVna:
         self._resource.clear()
 
     def capture(self) -> list[complex]:
-        """Trigger one sweep, wait until it completes, and read the trace.
+        """Trigger one (averaged) sweep, wait until it completes, read the trace.
+
+        The average is cleared first, so no two fields share sweeps, and the
+        VISA timeout is set to cover all the averaged sweeps.
 
         Raises:
             ValueError: if the reply is not an even number of numbers.
         """
+        self._resource.timeout = self._capture_timeout_ms
+        self._resource.write("SENS1:AVER:CLE")
         self._resource.query("INIT1:IMM; *OPC?")
         reply = self._resource.query("CALC1:DATA? SDAT").strip()
         values = [float(part) for part in reply.split(",") if part.strip()]

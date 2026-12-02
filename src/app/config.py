@@ -72,6 +72,7 @@ class AppConfig:
                 max_ramp_step_v=limits.max_ramp_step_v,
                 max_power_dbm=_float(env, "FMR_VNA_MAX_POWER_DBM", 5.0),
                 max_points=_int(env, "FMR_VNA_MAX_POINTS", 80_000),
+                max_averages=_int(env, "FMR_VNA_MAX_AVERAGES", 1000),
             )
         except ValueError as exc:
             raise ConfigError(f"invalid safety limit: {exc}") from exc

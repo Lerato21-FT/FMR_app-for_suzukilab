@@ -51,6 +51,10 @@ class _VnaState:
     busy: bool = False
     #: The output never turns off (tests of the shutdown check).
     ignores_output_off: bool = False
+    #: Fractional gain change per capture, like a slowly drifting setup.
+    gain_drift_per_capture: float = 0.0
+    #: Field (Oe) at each capture, in order (tests).
+    captured_at_oe: list[float] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
 
     def field_oe(self) -> float:
@@ -157,19 +161,23 @@ class SimulatedVna:
             sweep.start_ghz * 1e9, sweep.stop_ghz * 1e9, sweep.points
         )
         sample = state.sample
+        state.captured_at_oe.append(state.field_oe())
         f_res = kittel_frequency_ghz(state.field_oe(), sample)
         width = sample.linewidth_hwhm_ghz
+        gain = 1.0 + state.gain_drift_per_capture * (state.captures - 1)
+        # Averaging N sweeps divides the noise amplitude by sqrt(N).
+        sigma = sample.noise / math.sqrt(sweep.averages)
         trace = []
         for hz in axis:
             ghz = hz / 1e9
             # Cable-like background: falling magnitude and a 2 ns delay.
-            background = (0.5 - 0.01 * ghz) * cmath.exp(-2j * math.pi * ghz * 2.0)
+            background = (
+                gain * (0.5 - 0.01 * ghz) * cmath.exp(-2j * math.pi * ghz * 2.0)
+            )
             response = 1.0
             if state.rf_on and f_res > 0:
                 response = 1.0 - sample.depth * width / (width + 1j * (ghz - f_res))
-            noise = complex(
-                state.rng.gauss(0, sample.noise), state.rng.gauss(0, sample.noise)
-            )
+            noise = complex(state.rng.gauss(0, sigma), state.rng.gauss(0, sigma))
             if not state.rf_on:
                 background = 0.0
             trace.append(background * response + noise)

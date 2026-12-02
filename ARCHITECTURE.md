@@ -115,13 +115,14 @@ ramping, the save-folder rules and `make verify`.
 | Module | Role |
 |---|---|
 | `run_guard.py` | `RunGuard`: one owner ("lock-in" or "VNA") at a time. `create_app` builds one guard and gives it to both runners, because both modes drive the same Kepco supply through the SR830 Aux Out |
-| `vna_models.py` | `VnaRunSettings` (sweep, fields, background, waits, ramp, `VnaCalibration`, save folder), `VnaLimits`, preview, status and trace models. `s_parameter` is a `Literal`, so no free text reaches SCPI |
-| `vna_processing.py` | Field ↔ Aux Out (1 mV rounding), the field plan, `check_vna_limits`, the frequency axis, `normalize` (S / S_background), `amplitude_db`, decimation and the preview |
-| `vna_measurement.py` | `VnaRunner`: background sweep, then one sweep per field; saves each file as it goes; `_safe_shutdown` (VNA output off, continuous sweep, ramp to 0) runs on every exit; then the guard is released |
-| `vna_storage.py` | `VnaTraceStore` (a `SweepStore` subclass, so the same outside-the-directory refusal and no-overwrite rules) writes CSVs under `data/measurements/vna/` |
-| `instruments/vna.py` | `RohdeSchwarzVna`: the SCPI from the old script; `configure` never turns RF on |
-| `instruments/simulated_vna.py` | Simulated SR830 and VNA: cable-like background × (1 − depth · Lorentzian) at the in-plane Kittel frequency |
-| `instruments/hardware.py` | `open_hardware_vna_lab`: SR830 plus VNA (`FMR_VNA_ADDRESS`, 200 s timeout) |
+| `vna_models.py` | `VnaRunSettings` (sweep incl. `averages`, fields, `background_mode` = `each_field` (default) or `once`, waits, ramp, `VnaCalibration`, save folder), `VnaLimits` (incl. `max_averages`), preview, status and trace models (`VnaTrace.difference_db`). `s_parameter` and `background_mode` are `Literal`s, so no free text reaches SCPI |
+| `vna_processing.py` | Field ↔ Aux Out (1 mV rounding), the field plan (each step names its background file), `check_vna_limits`, the frequency axis, `normalize` (S / S_background), `amplitude_db`, `field_difference_db` (20 log10 \|N_i / N_(i−1)\|), decimation and the preview (counts backgrounds and averages) |
+| `vna_measurement.py` | `VnaRunner`: saves `<prefix>-settings.json`, then per field (default) a fresh background followed by the field's sweep, or one background first; saves each file as it goes, with the field difference against the previous measured field; `_safe_shutdown` (device clear, VNA output off and read back, continuous sweep, ramp to 0) runs on every exit; then the guard is released |
+| `vna_storage.py` | `VnaTraceStore` (a `SweepStore` subclass, so the same outside-the-directory refusal and no-overwrite rules) writes CSVs and the settings JSON under `data/measurements/vna/` |
+| `version.py` | `app_version()`: the git branch and commit, read from `.git` without a subprocess, for the settings file |
+| `instruments/vna.py` | `RohdeSchwarzVna`: the SCPI from the old script, plus free-run trigger and averaging (`SENS1:AVER`, `SENS1:SWE:COUN`); `configure` never turns RF on; `capture` clears the average and stretches the VISA timeout to cover all averaged sweeps; `abort` (device clear) and `output_enabled` serve the safe shutdown |
+| `instruments/simulated_vna.py` | Simulated SR830 and VNA: cable-like background × (1 − depth · Lorentzian) at the in-plane Kittel frequency; noise ∝ 1/√averages; optional gain drift, stuck sweeps and a stuck output for tests |
+| `instruments/hardware.py` | `open_hardware_vna_lab`: SR830 plus VNA (`FMR_VNA_ADDRESS`, HiSLIP); `configure_lockin_session` / `configure_vna_session`, shared with `make vna-check` |
 
 Routes are under `/api/vna/`: `defaults`, `preview`, `instruments`, `runs`
 (POST), `runs/latest`, `runs/{id}`, `runs/{id}/stop` and
@@ -130,10 +131,12 @@ while a lock-in run is active, and the reverse.
 
 Runs keep only a decimated preview of each trace (at most 4000 points) in
 memory. The full trace is on disk. The page `vna.html`/`vna.js` uses the
-same four-quadrant layout and styles. It draws normalized amplitude and the
+same four-quadrant layout and styles. It draws the normalized amplitude or the
+field difference (both computed by the backend, chosen with **Show**), and the
 real and imaginary parts, and computes nothing. The **Lock-in FMR / VNA FMR**
 links in both headers are the mode switch, the first step toward the
-combined acquisition page. Tests are in `tests/2026-12-01/`, and `make smoke`
+combined acquisition page. Tests are in `tests/2026-12-01/` and
+`tests/2026-12-02/`, and `make smoke`
 also runs `vna_smoke_check.py`.
 
 VNA mode uses the nominal field (Aux Out × Oe/V) and doesn't read the

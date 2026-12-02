@@ -79,6 +79,7 @@ def test_run_saves_background_and_one_file_per_field(tmp_path):
         "Real_Part",
         "Raw_Real",
         "Raw_Imag",
+        "Diff_Amp_dB",
     ]
     assert float(rows[0]["Frequency_Hz"]) == 4.0e9
     assert float(rows[-1]["Frequency_Hz"]) == 8.0e9

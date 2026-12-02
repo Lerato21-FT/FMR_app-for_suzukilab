@@ -12,6 +12,7 @@ const els = {
   addressWarning: document.getElementById("address-warning"),
   dataDir: document.getElementById("data-dir"),
   traceSelect: document.getElementById("trace-select"),
+  plotSelect: document.getElementById("plot-select"),
   start: document.getElementById("start"),
   stop: document.getElementById("stop"),
   runStatus: document.getElementById("run-status"),
@@ -25,7 +26,7 @@ const PLOT_POINTS = 2000;
 let run = null;            // latest VnaRunStatus
 let pollTimer = null;
 let followLatest = true;
-let drawnKey = null;       // "runId:index" of the trace on screen
+let drawnKey = null;       // "runId:index:plot" of the trace on screen
 
 // ---------- form <-> JSON --------------------------------------------------
 
@@ -146,6 +147,7 @@ async function updatePreview() {
     showSummary([
       ["Fields", String(preview.steps.length)],
       ["Background", `${preview.background_field_oe.toFixed(1)} Oe (${preview.background_aux_voltage_v} V)`],
+      ["Settings file", preview.settings_file_name],
       ["Frequency step", `${(preview.frequency_step_hz / 1e6).toFixed(4)} MHz`],
       ["Sweep time ≥", `${preview.estimated_sweep_seconds.toFixed(1)} s`],
       ["Run time ≈", `${(preview.estimated_run_seconds / 60).toFixed(1)} min`],
@@ -252,7 +254,8 @@ async function draw() {
     return;
   }
   const index = Number(els.traceSelect.value);
-  const key = `${run.run_id}:${index}`;
+  const plot = els.plotSelect.value;
+  const key = `${run.run_id}:${index}:${plot}`;
   if (key === drawnKey) return;
   let trace;
   try {
@@ -281,7 +284,14 @@ async function draw() {
   });
   const config = { responsive: true, displaylogo: false };
   const title = `${trace.field_oe.toFixed(1)} Oe · ${trace.frequency_ghz.length} of ${trace.total_points} points shown`;
-  Plotly.react("amplitude-plot", [line(trace.amplitude_db, "|S/S_bg|", accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
+  if (plot === "difference") {
+    // Computed by the backend: this field's normalized trace / the previous field's.
+    const y = trace.difference_db ?? [];
+    const note = trace.difference_db ? "" : " · first field: no previous field to compare";
+    Plotly.react("amplitude-plot", [line(y, "|N_i/N_(i-1)|", accent)], layout(`Field difference · ${title}${note}`, "Difference (dB)"), config);
+  } else {
+    Plotly.react("amplitude-plot", [line(trace.amplitude_db, "|S/S_bg|", accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
+  }
   Plotly.react("complex-plot", [line(trace.imag, "Imag", accent), line(trace.real, "Real", danger)], layout("Normalized S, real and imaginary parts", "S / S_bg"), config);
 }
 
@@ -313,6 +323,7 @@ async function init() {
   els.stop.addEventListener("click", stopRun);
   els.identify.addEventListener("click", identify);
   els.traceSelect.addEventListener("change", () => { followLatest = false; draw(); });
+  els.plotSelect.addEventListener("change", draw);
   updatePreview();
   try {
     const latest = await api("/api/vna/runs/latest");

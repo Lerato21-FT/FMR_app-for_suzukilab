@@ -16,7 +16,11 @@ from app.vna_models import (
     VnaPreview,
     VnaRunSettings,
 )
-from app.vna_storage import background_relative_path, trace_relative_path
+from app.vna_storage import (
+    background_relative_path,
+    settings_relative_path,
+    trace_relative_path,
+)
 
 _EPS = 1e-9
 
@@ -77,6 +81,7 @@ def plan_field_steps(
                 field_oe=field,
                 aux_voltage_v=volts,
                 file_name=trace_relative_path(settings, index, field),
+                background_file_name=background_relative_path(settings, index),
             )
         )
     errors: list[str] = []
@@ -111,6 +116,10 @@ def check_vna_limits(settings: VnaRunSettings, limits: VnaLimits) -> list[str]:
     if sweep.points > limits.max_points:
         errors.append(
             f"{sweep.points} points per sweep exceeds the {limits.max_points} limit"
+        )
+    if sweep.averages > limits.max_averages:
+        errors.append(
+            f"{sweep.averages} averages exceeds the {limits.max_averages} limit"
         )
     if sweep.power_dbm > limits.max_power_dbm:
         errors.append(
@@ -161,6 +170,22 @@ def amplitude_db(values: Sequence[complex]) -> list[float]:
     return [20.0 * math.log10(abs(v)) for v in values]
 
 
+def field_difference_db(
+    current: Sequence[complex], previous: Sequence[complex]
+) -> list[float]:
+    """Return ``20 log10 |current / previous|`` point by point, in dB.
+
+    ``current`` and ``previous`` are the normalized traces of neighbouring
+    fields. Whatever does not change with field (slow drift, cable ripple)
+    cancels; a resonance that moves with field leaves a dip at the current
+    field's resonance and a peak at the previous one's.
+
+    Raises:
+        ValueError: if the traces differ in length or contain a zero.
+    """
+    return amplitude_db(normalize(current, previous))
+
+
 def decimation_indices(total: int, max_points: int) -> list[int]:
     """Return evenly spaced indices that keep at most ``max_points`` points."""
     stride = max(1, math.ceil(total / max_points))
@@ -173,16 +198,22 @@ def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
     errors = check_vna_limits(settings, limits)
     cal = settings.calibration
     sweep = settings.sweep
-    sweep_s = sweep.points / sweep.if_bandwidth_hz
+    sweep_s = sweep.points / sweep.if_bandwidth_hz * sweep.averages
     background_v = aux_voltage_for_field(settings.background_field_oe, cal)
-    volts = [background_v] + [s.aux_voltage_v for s in steps] + [0.0]
+    if settings.background_mode == "each_field":
+        backgrounds = len(steps)
+        volts = [v for s in steps for v in (background_v, s.aux_voltage_v)]
+    else:
+        backgrounds = 1
+        volts = [background_v] + [s.aux_voltage_v for s in steps]
+    volts.append(0.0)
     ramp_steps = sum(
         math.ceil(abs(b - a) / settings.ramp_step_v - _EPS)
         for a, b in zip([0.0, *volts], volts, strict=False)
     )
     run_s = (
-        settings.background_wait_ms / 1000
-        + sweep_s * (len(steps) + 1)
+        backgrounds * settings.background_wait_ms / 1000
+        + sweep_s * (len(steps) + backgrounds)
         + len(steps) * settings.settle_wait_ms / 1000
         + ramp_steps * settings.ramp_wait_ms / 1000
     )
@@ -191,6 +222,7 @@ def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
         background_field_oe=field_for_aux_voltage(background_v, cal),
         background_aux_voltage_v=background_v,
         background_file_name=background_relative_path(settings),
+        settings_file_name=settings_relative_path(settings),
         frequency_step_hz=(sweep.stop_ghz - sweep.start_ghz) * 1e9 / (sweep.points - 1),
         estimated_sweep_seconds=sweep_s,
         estimated_run_seconds=run_s,

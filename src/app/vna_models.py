@@ -24,6 +24,9 @@ from app.models import (
 #: reaches a SCPI string.
 SParameter = Literal["S21", "S12", "S11", "S22"]
 
+#: When the background sweep is taken: before every field, or once per run.
+BackgroundMode = Literal["each_field", "once"]
+
 #: Largest number of points per trace the page may ask for.
 MAX_TRACE_PREVIEW_POINTS = 4000
 
@@ -59,6 +62,15 @@ class VnaSweepSettings(StrictModel):
     )
     power_dbm: float = Field(-10.0, ge=-100, le=30)
     s_parameter: SParameter = "S21"
+    averages: int = Field(
+        1,
+        ge=1,
+        le=100_000,
+        description=(
+            "Sweeps the VNA averages per trace (1 = off); noise falls as "
+            "1/sqrt(averages) and each trace takes this many sweeps."
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_range(self) -> Self:
@@ -85,6 +97,13 @@ class VnaRunSettings(StrictModel):
         ge=-50_000,
         le=50_000,
         description="Field for the background sweep that every trace is divided by.",
+    )
+    background_mode: BackgroundMode = Field(
+        "each_field",
+        description=(
+            "'each_field': a fresh background before every field, which "
+            "cancels slow drift; 'once': one background at the start."
+        ),
     )
     background_wait_ms: int = Field(3000, ge=0, le=600_000)
     settle_wait_ms: int = Field(
@@ -126,6 +145,7 @@ class VnaLimits(StrictModel):
     max_ramp_step_v: float = Field(0.1, gt=0, le=1.0)
     max_power_dbm: float = Field(5.0, le=30)
     max_points: int = Field(80_000, gt=0)
+    max_averages: int = Field(1000, gt=0)
 
 
 class VnaFieldStep(StrictModel):
@@ -135,6 +155,9 @@ class VnaFieldStep(StrictModel):
     field_oe: float = Field(description="Nominal field after 1 mV rounding (Oe).")
     aux_voltage_v: float
     file_name: str
+    background_file_name: str = Field(
+        description="The background this field's trace is divided by."
+    )
 
 
 class VnaPreview(StrictModel):
@@ -143,10 +166,14 @@ class VnaPreview(StrictModel):
     steps: list[VnaFieldStep]
     background_field_oe: float
     background_aux_voltage_v: float
-    background_file_name: str
+    background_file_name: str = Field(description="The first background's file.")
+    settings_file_name: str
     frequency_step_hz: float
     estimated_sweep_seconds: float = Field(
-        description="points / IF bandwidth; the VNA adds its own overhead."
+        description=(
+            "points / IF bandwidth x averages, for one trace; the VNA adds its "
+            "own overhead."
+        )
     )
     estimated_run_seconds: float
     limit_errors: list[str]
@@ -170,6 +197,7 @@ class VnaTraceSummary(StrictModel):
     aux_voltage_v: float
     state: SweepState
     file_name: str
+    background_file_name: str
     saved: bool
 
 
@@ -181,8 +209,9 @@ class VnaRunStatus(StrictModel):
     started_at: datetime
     finished_at: datetime | None
     current_index: int | None
-    background_file_name: str
-    background_saved: bool
+    background_file_name: str = Field(description="The first background's file.")
+    background_saved: bool = Field(description="True once a background is saved.")
+    settings_file_name: str
     traces: list[VnaTraceSummary]
     error: str | None
     shutdown_errors: list[str]
@@ -199,3 +228,10 @@ class VnaTrace(StrictModel):
     amplitude_db: list[float] = Field(description="20 log10 |S / S_background|.")
     real: list[float]
     imag: list[float]
+    difference_db: list[float] | None = Field(
+        default=None,
+        description=(
+            "20 log10 |N_i / N_(i-1)|: this field's normalized trace divided by "
+            "the previous measured field's. None for the first field."
+        ),
+    )

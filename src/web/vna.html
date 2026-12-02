@@ -37,6 +37,12 @@
       <div class="quadrant-head">
         <h2 id="q-plots-title">Data</h2>
         <label class="inline">Field <select id="trace-select"></select></label>
+        <label class="inline">Show
+          <select id="plot-select">
+            <option value="normalized">Normalized |S/S_bg|</option>
+            <option value="difference">Field difference |N_i/N_(i-1)|</option>
+          </select>
+        </label>
       </div>
       <div class="plots">
         <div id="amplitude-plot" class="plot"></div>
@@ -55,6 +61,7 @@
           <label>Points <input name="sweep.points" type="number" step="1" min="2" data-type="int"></label>
           <label>IF bandwidth (Hz) <input name="sweep.if_bandwidth_hz" type="number" step="any" min="1"></label>
           <label>Power (dBm) <input name="sweep.power_dbm" type="number" step="any"></label>
+          <label>Averages <input name="sweep.averages" type="number" step="1" min="1" data-type="int" title="Sweeps averaged by the VNA per trace (1 = off). Noise falls as 1/√N."></label>
           <label>S-parameter
             <select name="sweep.s_parameter">
               <option>S21</option><option>S12</option><option>S11</option><option>S22</option>
@@ -88,6 +95,12 @@
       <fieldset>
         <legend>Background (every trace is divided by it)</legend>
         <div class="grid">
+          <label class="span-2">When
+            <select name="background_mode">
+              <option value="each_field">Before every field (cancels drift)</option>
+              <option value="once">Once, at the start</option>
+            </select>
+          </label>
           <label>Field (Oe) <input name="background_field_oe" type="number" step="any"></label>
           <label>Wait (ms) <input name="background_wait_ms" type="number" step="1" min="0" data-type="int"></label>
         </div>
