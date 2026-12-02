@@ -19,6 +19,22 @@ from app.vna_models import VnaSweepSettings
 #: Name of the VNA trace that carries the measured S-parameter.
 TRACE_NAME = "Trc1"
 
+#: Read-only queries used by :meth:`RohdeSchwarzVna.diagnostics`.
+DIAGNOSTIC_QUERIES = (
+    "SYST:ERR:ALL?",
+    "INIT1:CONT?",
+    "TRIG1:SEQ:SOUR?",
+    "SENS1:SWE:TIME?",
+    "SENS1:SWE:POIN?",
+    "SENS1:BAND?",
+    "SENS1:FREQ:STAR?",
+    "SENS1:FREQ:STOP?",
+    "SENS1:SWE:COUN?",
+    "CALC1:PAR:CAT?",
+    "SYST:DISP:UPD?",
+    "OUTP1?",
+)
+
 
 class RohdeSchwarzVna:
     """R&S VNA, channel 1, one trace."""
@@ -30,6 +46,16 @@ class RohdeSchwarzVna:
     def identify(self) -> str:
         """Return the ``*IDN?`` string."""
         return self._resource.query("*IDN?").strip()
+
+    def diagnostics(self) -> dict[str, str]:
+        """Read the channel-1 state and the error queue, changing nothing.
+
+        Every entry is a query, so this is safe to call at any time. Reading
+        ``SYST:ERR:ALL?`` empties the VNA's error queue.
+        """
+        return {
+            query: self._resource.query(query).strip() for query in DIAGNOSTIC_QUERIES
+        }
 
     def configure(self, sweep: VnaSweepSettings) -> None:
         """Set the sweep, IF bandwidth, power and S-parameter; single-sweep mode.

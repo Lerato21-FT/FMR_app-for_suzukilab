@@ -31,6 +31,10 @@ class VisaSession(VisaResource, Protocol):
     read_termination: str | None
     write_termination: str | None
 
+    def clear(self) -> None:
+        """Send a VISA device clear (aborts a pending operation)."""
+        ...
+
 
 class VisaResourceManager(Protocol):
     """The subset of ``pyvisa.ResourceManager`` the hardware checks use."""

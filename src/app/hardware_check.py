@@ -73,7 +73,7 @@ def check_vna(
             "VNA",
             config.vna_address,
             configure_vna_session,
-            lambda resource: RohdeSchwarzVna(resource).identify(),
+            _describe_vna,
         ),
     ]
     failures = 0
@@ -97,6 +97,25 @@ def check_vna(
     finally:
         manager.close()
     return 1 if failures else 0
+
+
+#: The check must report, not hang, when the VNA is stuck.
+_CHECK_TIMEOUT_MS = 10_000
+
+
+def _describe_vna(resource: VisaSession) -> str:
+    """Return the VNA's identity followed by its read-only channel-1 state.
+
+    A VISA device clear comes first: it aborts an operation the VNA is stuck
+    in (such as a triggered sweep that never completed) and empties its
+    input and output buffers. It changes no RF, power or sweep setting.
+    """
+    resource.timeout = _CHECK_TIMEOUT_MS
+    resource.clear()
+    vna = RohdeSchwarzVna(resource)
+    lines = [vna.identify()]
+    lines += [f"    {query:18} {reply}" for query, reply in vna.diagnostics().items()]
+    return "\n".join(lines)
 
 
 def main(argv: list[str]) -> int:

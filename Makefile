@@ -37,7 +37,7 @@ export UV_CACHE_DIR := $(CURDIR)/.cache/uv
 export PIP_DISABLE_PIP_VERSION_CHECK := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check vna-check review fresh-verify clean
+.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check vna-check vna-hardware-run review fresh-verify clean
 
 help:
 	@printf '%s\n' \
@@ -56,6 +56,7 @@ help:
 	'  vendor          Fetch the pinned Plotly file and check its hash' \
 	'  hardware-check  Identify the real instruments (*IDN?) without changing outputs' \
 	'  vna-check       Identify the SR830 and the VNA one at a time (*IDN? only)' \
+	'  vna-hardware-run  Short real VNA run (100/200 Oe, -10 dBm) via a running app' \
 	'  review          Check patch whitespace and show git status' \
 	'  fresh-verify    Clone the committed branch into .cache/ and run verify' \
 	'' \
@@ -115,6 +116,10 @@ hardware-check: install
 
 vna-check: install
 	FMR_INSTRUMENTS=hardware PYTHONPATH=src $(PY) -m app.hardware_check vna
+
+# Needs `make run` (hardware mode) already running in another terminal.
+vna-hardware-run: install
+	$(PY) tests/2026-12-02/vna_hardware_run.py
 
 review:
 	git diff --check

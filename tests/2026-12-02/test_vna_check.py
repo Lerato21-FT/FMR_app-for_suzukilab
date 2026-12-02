@@ -1,7 +1,7 @@
 """`make vna-check` identifies the SR830 and the VNA independently.
 
 A failure on one instrument must not hide the result for the other, and the
-check may send nothing but ``*IDN?``.
+check may send only queries: ``*IDN?`` first, then read-only state queries.
 """
 
 from app.config import AppConfig
@@ -27,6 +27,9 @@ class FakeResource:
 
     def close(self) -> None:
         self.closed = True
+
+    def clear(self) -> None:
+        self.cleared = True
 
 
 class FakeManager:
@@ -93,7 +96,8 @@ def test_all_ok_sends_only_idn_and_closes_everything() -> None:
     assert code == 0
     assert "SR830" in output and "ZNB20" in output
     for resource in manager.opened.values():
-        assert resource.queries == ["*IDN?"]
+        assert resource.queries[0] == "*IDN?"
+        assert all(query.endswith("?") for query in resource.queries)
         assert resource.writes == []
         assert resource.closed
     assert manager.closed

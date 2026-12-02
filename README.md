@@ -69,7 +69,12 @@ set `FMR_INSTRUMENTS=hardware` in `.env` and check the VISA addresses:
 without changing any output. Use it before your first real run.
 `make vna-check` does the same for VNA mode: it opens the SR830 (which drives
 the magnet) and the VNA (`FMR_VNA_ADDRESS`) one at a time, so a failure on one
-does not hide the other, and prints the full VISA error for each.
+does not hide the other, and prints the full VISA error for each. For the VNA
+it first sends a VISA device clear (aborting a stuck sweep) and then prints
+read-only state: the error queue, trigger source, sweep settings and RF output.
+`make vna-hardware-run` starts a deliberately small real VNA run (100 and
+200 Oe, −10 dBm, 801 points) through an app already started with `make run`,
+and prints each state change and any error.
 
 ## Taking a measurement
 
