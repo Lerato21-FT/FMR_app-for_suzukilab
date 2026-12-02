@@ -4,7 +4,8 @@ Not collected by pytest, and never part of ``make verify``. It talks to an
 app that is already running (``make run`` with ``FMR_INSTRUMENTS=hardware``)
 on 127.0.0.1:$FMR_PORT, exactly as the VNA page does: it identifies the
 instruments, starts a deliberately small run (-10 dBm, 801 points, two fields
-of 100 and 200 Oe), prints every change of run state, and prints the run's
+of 100 and 200 Oe, 4 averages, a 0 Oe background before each field), prints
+every change of run state, and prints the run's
 error and shutdown errors if it fails. All safety checks are the app's own.
 """
 
@@ -18,7 +19,13 @@ import urllib.request
 HOST = "127.0.0.1"
 
 SETTINGS = {
-    "sweep": {"start_ghz": 5.5, "stop_ghz": 15.0, "points": 801, "power_dbm": -10.0},
+    "sweep": {
+        "start_ghz": 5.5,
+        "stop_ghz": 15.0,
+        "points": 801,
+        "power_dbm": -10.0,
+        "averages": 4,
+    },
     "field_start_oe": 100.0,
     "field_stop_oe": 200.0,
     "field_step_oe": 100.0,
