@@ -208,6 +208,12 @@ address in `.env`:
 FMR_VNA_ADDRESS=TCPIP::<vna-ip>::hislip0::INSTR
 ```
 
+Use `hislip0`, not VXI-11 (`inst0`). Over VXI-11 the lab's ZNB43 answers
+short queries such as `*IDN?`, but reading a trace fails at once with
+`VI_ERROR_TMO`, and the session then breaks (`VI_ERROR_INV_PROT`). The app
+sets the VNA's trigger to free run itself, so a VNA left on manual trigger
+still works.
+
 **A run:**
 1. The VNA is configured: start and stop frequency, points, IF bandwidth,
    power, S-parameter, single-sweep mode. Then its output is turned on.
