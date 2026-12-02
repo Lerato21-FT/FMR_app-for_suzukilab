@@ -37,7 +37,7 @@ export UV_CACHE_DIR := $(CURDIR)/.cache/uv
 export PIP_DISABLE_PIP_VERSION_CHECK := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check review fresh-verify clean
+.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check vna-check review fresh-verify clean
 
 help:
 	@printf '%s\n' \
@@ -55,6 +55,7 @@ help:
 	'  smoke           Start the app, run short simulated lock-in and VNA runs over HTTP' \
 	'  vendor          Fetch the pinned Plotly file and check its hash' \
 	'  hardware-check  Identify the real instruments (*IDN?) without changing outputs' \
+	'  vna-check       Identify the SR830 and the VNA one at a time (*IDN? only)' \
 	'  review          Check patch whitespace and show git status' \
 	'  fresh-verify    Clone the committed branch into .cache/ and run verify' \
 	'' \
@@ -111,6 +112,9 @@ verify: lint test smoke
 
 hardware-check: install
 	FMR_INSTRUMENTS=hardware PYTHONPATH=src $(PY) -m app.hardware_check
+
+vna-check: install
+	FMR_INSTRUMENTS=hardware PYTHONPATH=src $(PY) -m app.hardware_check vna
 
 review:
 	git diff --check

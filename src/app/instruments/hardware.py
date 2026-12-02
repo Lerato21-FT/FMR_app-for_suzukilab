@@ -2,7 +2,7 @@
 
 from app.config import AppConfig, ConfigError
 from app.instruments.agilent83640b import Agilent83640B
-from app.instruments.base import Lab, VnaLab
+from app.instruments.base import Lab, VisaSession, VnaLab
 from app.instruments.lakeshore425 import (
     SERIAL_BAUD_RATE,
     SERIAL_DATA_BITS,
@@ -70,6 +70,20 @@ def open_hardware_lab(config: AppConfig) -> Lab:
 _VNA_TIMEOUT_MS = 200_000
 
 
+def configure_lockin_session(resource: VisaSession) -> None:
+    """Set the SR830 GPIB session's timeout and line terminations."""
+    resource.timeout = _TIMEOUT_MS
+    resource.read_termination = "\n"
+    resource.write_termination = "\n"
+
+
+def configure_vna_session(resource: VisaSession) -> None:
+    """Set the VNA session's timeout and line terminations."""
+    resource.timeout = _VNA_TIMEOUT_MS
+    resource.read_termination = "\n"
+    resource.write_termination = "\n"
+
+
 def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
     """Open VISA sessions to the SR830 (magnet) and the VNA.
 
@@ -88,12 +102,8 @@ def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
         opened.append(lockin)
         vna = manager.open_resource(config.vna_address)
         opened.append(vna)
-        lockin.timeout = _TIMEOUT_MS
-        lockin.read_termination = "\n"
-        lockin.write_termination = "\n"
-        vna.timeout = _VNA_TIMEOUT_MS
-        vna.read_termination = "\n"
-        vna.write_termination = "\n"
+        configure_lockin_session(lockin)
+        configure_vna_session(vna)
     except Exception:
         for resource in opened:
             resource.close()  # type: ignore[attr-defined]

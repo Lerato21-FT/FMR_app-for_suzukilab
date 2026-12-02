@@ -24,6 +24,26 @@ class VisaResource(Protocol):
         ...
 
 
+class VisaSession(VisaResource, Protocol):
+    """An open PyVISA message-based session whose settings can be changed."""
+
+    timeout: float | None
+    read_termination: str | None
+    write_termination: str | None
+
+
+class VisaResourceManager(Protocol):
+    """The subset of ``pyvisa.ResourceManager`` the hardware checks use."""
+
+    def open_resource(self, resource_name: str) -> VisaSession:
+        """Open a session to the instrument at ``resource_name``."""
+        ...
+
+    def close(self) -> None:
+        """Close the VISA library session."""
+        ...
+
+
 class LockIn(Protocol):
     """Lock-in amplifier with a sine output and auxiliary outputs."""
 

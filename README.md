@@ -67,6 +67,9 @@ set `FMR_INSTRUMENTS=hardware` in `.env` and check the VISA addresses:
 
 `make hardware-check` opens each instrument and prints its identification,
 without changing any output. Use it before your first real run.
+`make vna-check` does the same for VNA mode: it opens the SR830 (which drives
+the magnet) and the VNA (`FMR_VNA_ADDRESS`) one at a time, so a failure on one
+does not hide the other, and prints the full VISA error for each.
 
 ## Taking a measurement
 
