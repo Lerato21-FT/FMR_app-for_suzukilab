@@ -1,10 +1,14 @@
 """Rohde & Schwarz VNA driver (ZNB/ZNA family) over HiSLIP.
 
-The SCPI matches ``Sequences/Lerato/FMR_VNA old magnet/instruments.py``,
-which has been used on the lab's VNA. Differences from that script:
+The SCPI follows ``Sequences/Lerato/FMR_VNA old magnet/instruments.py``,
+with these differences:
 
 - ``configure`` never turns the RF output on; the run engine does that
   explicitly with :meth:`set_output`, and always turns it off again.
+- The S-parameter is set with ``CALC1:PAR:MEAS`` on an existing trace, or
+  ``CALC1:PAR:SDEF`` when the trace is missing. The script's
+  ``CALC1:PAR:MOD`` is not a ZNB command: the lab's ZNB rejected it with
+  error -158 "String data not allowed".
 - The trace is read with ``query`` and parsed here, so the driver needs only
   ``write``/``query`` from the VISA resource.
 """
@@ -40,8 +44,24 @@ class RohdeSchwarzVna:
         write(f"SENS1:SWE:POIN {sweep.points:d}")
         write(f"SENS1:BAND {sweep.if_bandwidth_hz:g}")
         write(f"SOUR1:POW {sweep.power_dbm:.2f}")
-        write(f"CALC1:PAR:MOD '{TRACE_NAME}', '{sweep.s_parameter}'")
+        if TRACE_NAME in self._trace_names():
+            # Reassign the measured quantity of the existing trace.
+            write(f"CALC1:PAR:MEAS '{TRACE_NAME}', '{sweep.s_parameter}'")
+        else:
+            # Create the trace and show it in diagram 1.
+            write(f"CALC1:PAR:SDEF '{TRACE_NAME}', '{sweep.s_parameter}'")
+            write(f"DISP:WIND1:TRAC1:FEED '{TRACE_NAME}'")
         write("INIT1:CONT OFF")  # sweep only when triggered
+
+    def _trace_names(self) -> set[str]:
+        """Return the names of the traces defined in channel 1.
+
+        The ZNB replies to ``CALC1:PAR:CAT?`` with one quoted string of
+        alternating names and parameters, e.g. ``'Trc1,S21,Trc2,S11'``.
+        """
+        reply = self._resource.query("CALC1:PAR:CAT?").strip().strip("'\"")
+        fields = [part.strip() for part in reply.split(",")]
+        return {name for name in fields[0::2] if name}
 
     def set_output(self, enabled: bool) -> None:
         """Turn the port-1 RF output on or off."""
