@@ -54,6 +54,7 @@ def test_configure_reassigns_an_existing_trace_without_turning_rf_on():
     assert resource.writes == [
         *SWEEP_WRITES,
         "CALC1:PAR:MEAS 'Trc1', 'S21'",
+        "TRIG1:SEQ:SOUR IMM",
         "INIT1:CONT OFF",
     ]
     assert "OUTP1 ON" not in resource.writes
@@ -67,6 +68,7 @@ def test_configure_creates_and_displays_the_trace_when_it_is_missing():
         *SWEEP_WRITES,
         "CALC1:PAR:SDEF 'Trc1', 'S21'",
         "DISP:WIND1:TRAC1:FEED 'Trc1'",
+        "TRIG1:SEQ:SOUR IMM",
         "INIT1:CONT OFF",
     ]
 

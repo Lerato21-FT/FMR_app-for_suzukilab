@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from app.instruments.base import VnaLab
+from app.instruments.base import VectorNetworkAnalyzer, VnaLab
 from app.instruments.magnet import AuxOutMagnet
 from app.models import RunState, SweepState
 from app.run_guard import RunConflictError, RunGuard
@@ -383,10 +383,22 @@ class VnaRunner:
     def _safe_shutdown(
         self, lab: VnaLab, magnet: AuxOutMagnet | None, settings: VnaRunSettings
     ) -> list[str]:
-        """Turn the VNA output off, release it, ramp to zero; report failures."""
+        """Make the VNA safe and ramp the field to zero; report failures.
+
+        Every step runs even if an earlier one fails:
+
+        1. abort any pending VNA operation (device clear). A VNA still waiting
+           on a sweep silently drops commands, including ``OUTP1 OFF``;
+        2. turn the RF output off;
+        3. read the output back, retry once, and fail if it is still on;
+        4. return the VNA to continuous sweeping;
+        5. ramp the field to zero.
+        """
         errors: list[str] = []
         steps: list[tuple[str, Callable[[], object]]] = [
+            ("VNA abort", lab.vna.abort),
             ("VNA output off", lambda: lab.vna.set_output(False)),
+            ("VNA output check", lambda: _confirm_output_off(lab.vna)),
             ("VNA continuous sweep", lab.vna.release),
         ]
         if magnet is not None:
@@ -410,3 +422,16 @@ class VnaRunner:
                 logger.exception("VNA shutdown step %s failed", label)
                 errors.append(f"{label}: {type(exc).__name__}: {exc}")
         return errors
+
+
+def _confirm_output_off(vna: VectorNetworkAnalyzer) -> None:
+    """Read the RF output state; resend "off" once if it is still on.
+
+    Raises:
+        RuntimeError: if the VNA still reports its RF output on.
+    """
+    if not vna.output_enabled():
+        return
+    vna.set_output(False)
+    if vna.output_enabled():
+        raise RuntimeError("RF output still on after two OUTP1 OFF commands")

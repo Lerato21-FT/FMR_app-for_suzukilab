@@ -44,6 +44,13 @@ class _VnaState:
     continuous: bool = True
     captures: int = 0
     fail_on_capture: int | None = None
+    #: Capture number that times out and leaves the VNA busy, as a real ZNB
+    #: does when its trigger never fires (tests).
+    stuck_on_capture: int | None = None
+    #: True while busy: commands are silently ignored until ``abort``.
+    busy: bool = False
+    #: The output never turns off (tests of the shutdown check).
+    ignores_output_off: bool = False
     commands: list[str] = field(default_factory=list)
 
     def field_oe(self) -> float:
@@ -113,20 +120,38 @@ class SimulatedVna:
 
     def set_output(self, enabled: bool) -> None:
         """Turn the simulated RF output on or off."""
-        self._state.commands.append(f"output {enabled}")
-        self._state.rf_on = enabled
+        state = self._state
+        state.commands.append(f"output {enabled}")
+        if state.busy or (state.ignores_output_off and not enabled):
+            return  # dropped silently, like the real VNA
+        state.rf_on = enabled
+
+    def output_enabled(self) -> bool:
+        """Return the simulated RF output state."""
+        self._state.commands.append("output check")
+        return self._state.rf_on
+
+    def abort(self) -> None:
+        """Clear the busy state, like a VISA device clear."""
+        self._state.commands.append("abort")
+        self._state.busy = False
 
     def capture(self) -> list[complex]:
         """Return background x (1 - depth x Lorentzian) plus a little noise.
 
         Raises:
             RuntimeError: on the capture numbered ``fail_on_capture`` (tests).
+            TimeoutError: on the capture numbered ``stuck_on_capture``, which
+                also leaves the VNA busy (tests).
         """
         state = self._state
         state.captures += 1
         state.commands.append("capture")
         if state.fail_on_capture == state.captures:
             raise RuntimeError("simulated capture failure")
+        if state.stuck_on_capture == state.captures:
+            state.busy = True
+            raise TimeoutError("simulated VISA timeout: the sweep never completed")
         sweep = state.sweep
         axis = frequency_axis_hz(
             sweep.start_ghz * 1e9, sweep.stop_ghz * 1e9, sweep.points
@@ -153,7 +178,8 @@ class SimulatedVna:
     def release(self) -> None:
         """Return to continuous sweeping."""
         self._state.commands.append("release")
-        self._state.continuous = True
+        if not self._state.busy:
+            self._state.continuous = True
 
 
 @dataclass

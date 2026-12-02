@@ -9,8 +9,12 @@ with these differences:
   ``CALC1:PAR:SDEF`` when the trace is missing. The script's
   ``CALC1:PAR:MOD`` is not a ZNB command: the lab's ZNB rejected it with
   error -158 "String data not allowed".
-- The trace is read with ``query`` and parsed here, so the driver needs only
-  ``write``/``query`` from the VISA resource.
+- ``configure`` sets the trigger source to free run (``TRIG1:SEQ:SOUR IMM``).
+  The lab's ZNB43 was left on MAN, so every triggered sweep waited for the
+  front-panel key and ``*OPC?`` timed out (2026-12-02).
+- The trace is read with ``query`` and parsed here. Besides ``write`` and
+  ``query``, the driver uses the VISA resource's ``clear`` (device clear) in
+  :meth:`RohdeSchwarzVna.abort`.
 """
 
 from app.instruments.base import VisaResource
@@ -77,6 +81,7 @@ class RohdeSchwarzVna:
             # Create the trace and show it in diagram 1.
             write(f"CALC1:PAR:SDEF '{TRACE_NAME}', '{sweep.s_parameter}'")
             write(f"DISP:WIND1:TRAC1:FEED '{TRACE_NAME}'")
+        write("TRIG1:SEQ:SOUR IMM")  # free run: INIT1:IMM starts the sweep
         write("INIT1:CONT OFF")  # sweep only when triggered
 
     def _trace_names(self) -> set[str]:
@@ -92,6 +97,19 @@ class RohdeSchwarzVna:
     def set_output(self, enabled: bool) -> None:
         """Turn the port-1 RF output on or off."""
         self._resource.write("OUTP1 ON" if enabled else "OUTP1 OFF")
+
+    def output_enabled(self) -> bool:
+        """Return whether the port-1 RF output is on (``OUTP1?``)."""
+        return self._resource.query("OUTP1?").strip() == "1"
+
+    def abort(self) -> None:
+        """Abort a pending operation with a VISA device clear.
+
+        A VNA still waiting on a sweep ignores further commands; after a
+        timeout it silently dropped ``OUTP1 OFF``. The device clear aborts
+        the wait and empties the I/O buffers. It changes no setting.
+        """
+        self._resource.clear()
 
     def capture(self) -> list[complex]:
         """Trigger one sweep, wait until it completes, and read the trace.

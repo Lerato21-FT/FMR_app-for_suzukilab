@@ -19,6 +19,10 @@ class VisaResource(Protocol):
         """Send one command and return the instrument's reply."""
         ...
 
+    def clear(self) -> None:
+        """Send a VISA device clear (aborts a pending operation)."""
+        ...
+
     def close(self) -> None:
         """Release the VISA session."""
         ...
@@ -30,10 +34,6 @@ class VisaSession(VisaResource, Protocol):
     timeout: float | None
     read_termination: str | None
     write_termination: str | None
-
-    def clear(self) -> None:
-        """Send a VISA device clear (aborts a pending operation)."""
-        ...
 
 
 class VisaResourceManager(Protocol):
@@ -132,6 +132,14 @@ class VectorNetworkAnalyzer(Protocol):
 
     def set_output(self, enabled: bool) -> None:
         """Turn the RF output on or off."""
+        ...
+
+    def output_enabled(self) -> bool:
+        """Return whether the RF output is on, as the VNA reports it."""
+        ...
+
+    def abort(self) -> None:
+        """Abort a pending operation (such as a sweep that never completes)."""
         ...
 
     def capture(self) -> list[complex]:
