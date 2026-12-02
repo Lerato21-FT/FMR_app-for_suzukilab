@@ -292,7 +292,10 @@ async function draw() {
   } else {
     Plotly.react("amplitude-plot", [line(trace.amplitude_db, "|S/S_bg|", accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
   }
-  Plotly.react("complex-plot", [line(trace.imag, "Imag", accent), line(trace.real, "Real", danger)], layout("Normalized S, real and imaginary parts", "S / S_bg"), config);
+  // Separate plots: the imaginary part moves by ~1e-3 while the real part sits
+  // near 1, so on a shared axis the imaginary part looks flat.
+  Plotly.react("imag-plot", [line(trace.imag, "Im(S/S_bg)", accent)], layout("Imaginary part of S/S_bg", "Im(S/S_bg)"), config);
+  Plotly.react("real-plot", [line(trace.real, "Re(S/S_bg)", danger)], layout("Real part of S/S_bg", "Re(S/S_bg)"), config);
 }
 
 // ---------- instruments ----------------------------------------------------

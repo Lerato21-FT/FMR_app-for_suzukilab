@@ -83,7 +83,7 @@ class AppConfig:
             lakeshore_address=env.get("FMR_LAKESHORE_ADDRESS", "ASRL3::INSTR"),
             magnet_aux_channel=channel,
             data_dir=resolve_data_dir(
-                env.get("FMR_DATA_DIR", "data/measurements"), root
+                env.get("FMR_DATA_DIR", "").strip() or "data", root
             ),
             limits=limits,
             analysis_url=resolve_analysis_url(
@@ -95,14 +95,30 @@ class AppConfig:
 
 
 def resolve_data_dir(value: str, root: Path = PROJECT_ROOT) -> Path:
-    """Resolve ``value`` against ``root`` and require it to stay inside ``root``.
+    """Return the base folder for measurement data (``FMR_DATA_DIR``).
+
+    - An absolute path is the lab's chosen data folder, possibly outside the
+      repository (approved in AGENTS.md, e.g. ``C:/Users/suzukilab/Desktop/data``).
+      It must already exist: the app never creates a folder outside the
+      repository on its own, so a typo cannot scatter data across the disk.
+    - A relative path is resolved against ``root`` and must stay inside it.
+      It is created when the first file is saved.
 
     Raises:
-        ConfigError: if the resolved path is outside the repository.
+        ConfigError: if an absolute path does not exist or is not a folder,
+            or a relative path leaves the repository.
     """
-    path = (root / value).resolve()
+    given = Path(value)
+    if given.is_absolute():
+        path = given.resolve()
+        if not path.exists():
+            raise ConfigError(f"FMR_DATA_DIR {value} does not exist; create it first")
+        if not path.is_dir():
+            raise ConfigError(f"FMR_DATA_DIR {value} is not a folder")
+        return path
+    path = (root / given).resolve()
     if not path.is_relative_to(root.resolve()):
-        raise ConfigError("FMR_DATA_DIR must be inside the repository")
+        raise ConfigError("a relative FMR_DATA_DIR must stay inside the repository")
     return path
 
 

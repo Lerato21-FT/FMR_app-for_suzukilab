@@ -42,9 +42,6 @@ from app.vna_models import (
 from app.vna_processing import preview_vna_run
 from app.vna_storage import VnaTraceStore
 
-#: VNA files go in this sub-folder of the data directory.
-VNA_SUBFOLDER = "vna"
-
 logger = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -119,10 +116,9 @@ def create_app(
         sleep=sleep,
         guard=guard,
     )
-    vna_data_dir = config.data_dir / VNA_SUBFOLDER
     vna_runner = VnaRunner(
         lab_factory=vna_lab_factory or default_vna_lab_factory(config),
-        store=VnaTraceStore(vna_data_dir),
+        store=VnaTraceStore(config.data_dir),  # same base folder as lock-in
         limits=config.vna_limits,
         guard=guard,
         sleep=sleep,
@@ -140,14 +136,11 @@ def create_app(
     @app.get("/api/settings/defaults")
     def get_defaults() -> Defaults:
         """Default run settings and the active safety limits."""
-        data_dir = config.data_dir.resolve()
-        if data_dir.is_relative_to(PROJECT_ROOT):
-            data_dir = data_dir.relative_to(PROJECT_ROOT)
         return Defaults(
             settings=RunSettings(),
             limits=runner.limits,
             instrument_mode=config.instrument_mode,
-            data_dir=data_dir.as_posix(),
+            data_dir=_relative_to_project(config.data_dir),
             analysis_url=config.analysis_url,
             time_constants=list(TIME_CONSTANTS),
             sensitivities=list(SENSITIVITIES),
@@ -247,7 +240,7 @@ def create_app(
             limits=vna_runner.limits,
             instrument_mode=config.instrument_mode,
             vna_address_configured=bool(config.vna_address),
-            data_dir=_relative_to_project(vna_data_dir),
+            data_dir=_relative_to_project(config.data_dir),
         )
 
     @app.post("/api/vna/preview")

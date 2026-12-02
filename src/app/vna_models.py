@@ -116,7 +116,7 @@ class VnaRunSettings(StrictModel):
     save_folder: str = Field(
         "",
         pattern=SAVE_FOLDER_PATTERN,
-        description="Folder inside data/measurements/vna for this run's files.",
+        description="Folder for this run's files, inside FMR_DATA_DIR.",
     )
 
     @field_validator("save_folder")

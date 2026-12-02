@@ -202,9 +202,9 @@ def test_preview_counts_backgrounds_and_averages():
     assert each.estimated_run_seconds == pytest.approx(6 * sweep_s)
     assert once.estimated_run_seconds == pytest.approx(4 * sweep_s)
     assert [s.background_file_name for s in each.steps] == [
-        "vna-000-background.csv",
-        "vna-001-background.csv",
-        "vna-002-background.csv",
+        "vna-000-background--10.0dBm-10000Hz-4avg-801pts.csv",
+        "vna-001-background--10.0dBm-10000Hz-4avg-801pts.csv",
+        "vna-002-background--10.0dBm-10000Hz-4avg-801pts.csv",
     ]
 
 

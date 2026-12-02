@@ -69,7 +69,7 @@ def test_a_simulated_run_over_http_saves_files_and_serves_traces(tmp_path):
     assert response.status_code == 201
     status = wait_for(client, response.json()["run_id"])
     assert status["state"] == "finished", status["error"]
-    assert (tmp_path / "vna" / status["traces"][0]["file_name"]).exists()
+    assert (tmp_path / status["traces"][0]["file_name"]).exists()
 
     trace = client.get(
         f"/api/vna/runs/{status['run_id']}/traces/0", params={"max_points": 50}

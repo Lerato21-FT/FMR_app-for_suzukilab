@@ -141,12 +141,15 @@ run.
 
 ## Saved data
 
-Each sweep is saved in `data/measurements/<save folder>/` (gitignored). The
-base directory is set with `FMR_DATA_DIR`, which must stay inside the
-repository. The save folder is a relative name such as `2026-11-11_CoFeB`
-or `CoFeB/run_2`. Leave it empty to save in the base directory. Names with
-`..`, a drive letter, a leading `/` or a `\` are refused, so data can never
-be written outside the repository.
+Each sweep is saved in `<FMR_DATA_DIR>/<save folder>/`. Lock-in and VNA runs
+share the base folder `FMR_DATA_DIR`, set in `.env`. In the lab it is
+`C:/Users/suzukilab/Desktop/data`. An absolute base folder may be outside
+the repository but must already exist. Left empty, it is `data/` in the
+repository (gitignored). Everyone types their own save folder, a relative
+name such as `lerato/2026-12-02_LFO48` (up to four levels), created as
+needed. Leave it empty to save in the base folder. Names with `..`, a
+drive letter, a leading `/` or a `\` are refused, so nothing is written
+outside the base folder.
 
 - **Name:** the LabVIEW pattern, for example
   `fmr-10000MHz-In-plane-000.0deg-+0dBm2.1OeRMS-.csv`.
@@ -251,17 +254,19 @@ and rounded to 1 mV. The page shows the resulting voltage and nominal field.
 VNA mode doesn't read the gaussmeter, so the saved field is the nominal field
 from that conversion.
 
-**Saved data** goes to `data/measurements/vna/<save folder>/` (gitignored),
-and files are never overwritten:
+**Saved data** goes to `<FMR_DATA_DIR>/<save folder>/`, the same base folder
+as lock-in runs, and files are never overwritten. Trace and background
+names end with the sweep settings, `<power>dBm-<IFBW>Hz-<N>avg-<points>pts`:
 
 - `<prefix>-settings.json`: every run setting (power, IF bandwidth,
   averages, background mode, calibration, ...), the VNA and SR830 `*IDN?`
   strings, the start time and the app's git branch and commit.
-- Backgrounds: `<prefix>-<index>-background.csv`, one per field (e.g.
-  `vna-003-background.csv`), or `<prefix>-background.csv` once per run.
+- Backgrounds: `<prefix>-<index>-background-<tag>.csv`, one per field (e.g.
+  `vna-003-background-+5.0dBm-1000Hz-16avg-8001pts.csv`), or
+  `<prefix>-background-<tag>.csv` once per run.
   Columns: `Frequency_Hz, Field_Oe, Raw_Real, Raw_Imag`.
-- `<prefix>-<index>-<field>Oe.csv`, one per field (e.g.
-  `vna-003-+0738.0Oe.csv`): `Frequency_Hz, Field_Oe, Norm_Amp_dB, Imag_Part,
+- `<prefix>-<index>-<field>Oe-<tag>.csv`, one per field (e.g.
+  `vna-003-+0738.0Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`): `Frequency_Hz, Field_Oe, Norm_Amp_dB, Imag_Part,
   Real_Part, Raw_Real, Raw_Imag, Diff_Amp_dB`. The first four columns are the
   old script's; `Norm_* = S / S_background` (that field's own background in
   the default mode), `Norm_Amp_dB = 20 log10 |S / S_background|`, and
@@ -269,8 +274,10 @@ and files are never overwritten:
   the previous measured field's (`nan` for the first field).
 
 **Plots.** The page shows, for the selected field, either the normalized
-amplitude or the field difference (dB; the **Show** menu), and the real and
-imaginary parts against frequency. For plotting, the backend thins each
+amplitude or the field difference (dB; the **Show** menu), then the
+imaginary part and the real part of S/S_bg, each on its own axis (the
+imaginary part moves by about 10⁻³ while the real part stays near 1). The
+raw amplitude is not a column; it is 20 log10 √(Raw_Real² + Raw_Imag²). For plotting, the backend thins each
 trace to at most 2000 points. The files keep every point.
 
 **Safety limits** (in `.env`). `FMR_MAX_FIELD_OE` and `FMR_MAX_RAMP_STEP_V`

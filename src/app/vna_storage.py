@@ -1,4 +1,4 @@
-"""Save VNA traces as CSV files under ``data/measurements/vna/``.
+"""Save VNA traces as CSV files under the data base folder (``FMR_DATA_DIR``).
 
 Columns keep the original VNA script's names (``Frequency_Hz``, ``Field_Oe``,
 ``Norm_Amp_dB``, ``Imag_Part``) and add the real part and the raw complex
@@ -33,22 +33,44 @@ def _in_folder(settings: VnaRunSettings, name: str) -> str:
     return f"{settings.save_folder}/{name}" if settings.save_folder else name
 
 
+def _short_number(value: float) -> str:
+    """Write ``value`` without an exponent: 10000 -> '10000', 1.5 -> '1.5'."""
+    return f"{value:.0f}" if value == int(value) else f"{value:.6f}".rstrip("0")
+
+
+def sweep_tag(settings: VnaRunSettings) -> str:
+    """Return the sweep settings for file names: ``+5.0dBm-1000Hz-16avg-8001pts``."""
+    sweep = settings.sweep
+    return (
+        f"{sweep.power_dbm:+.1f}dBm-{_short_number(sweep.if_bandwidth_hz)}Hz-"
+        f"{sweep.averages:d}avg-{sweep.points:d}pts"
+    )
+
+
 def trace_relative_path(settings: VnaRunSettings, index: int, field_oe: float) -> str:
-    """Return one field's file path, e.g. ``vna-003-+0738.0Oe.csv``."""
+    """Return one field's file path.
+
+    For example ``vna-003-+0738.0Oe-+5.0dBm-1000Hz-16avg-8001pts.csv``.
+    """
     return _in_folder(
-        settings, f"{settings.file_prefix}-{index:03d}-{field_oe:+07.1f}Oe.csv"
+        settings,
+        f"{settings.file_prefix}-{index:03d}-{field_oe:+07.1f}Oe-{sweep_tag(settings)}.csv",
     )
 
 
 def background_relative_path(settings: VnaRunSettings, index: int = 0) -> str:
     """Return the background file for field ``index``.
 
-    With a background per field: ``vna-003-background.csv``; with one per
-    run: ``vna-background.csv`` for every field.
+    With a background per field: ``vna-003-background-<tag>.csv``; with one
+    per run: ``vna-background-<tag>.csv`` for every field, where ``<tag>`` is
+    :func:`sweep_tag`.
     """
+    tag = sweep_tag(settings)
     if settings.background_mode == "once":
-        return _in_folder(settings, f"{settings.file_prefix}-background.csv")
-    return _in_folder(settings, f"{settings.file_prefix}-{index:03d}-background.csv")
+        return _in_folder(settings, f"{settings.file_prefix}-background-{tag}.csv")
+    return _in_folder(
+        settings, f"{settings.file_prefix}-{index:03d}-background-{tag}.csv"
+    )
 
 
 def settings_relative_path(settings: VnaRunSettings) -> str:

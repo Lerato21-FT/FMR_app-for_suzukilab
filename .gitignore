@@ -7,5 +7,5 @@ __pycache__/
 .cache/
 artifacts/
 src/web/vendor/
-data/measurements/
+data/
 .DS_Store

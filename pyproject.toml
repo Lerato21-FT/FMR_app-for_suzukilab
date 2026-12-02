@@ -23,7 +23,8 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib -q"
+# --basetemp keeps every test's tmp_path inside the repository (AGENTS.md).
+addopts = "--import-mode=importlib -q --basetemp=.cache/pytest-tmp"
 
 [tool.ruff]
 line-length = 88

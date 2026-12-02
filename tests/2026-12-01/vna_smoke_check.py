@@ -80,11 +80,11 @@ def main() -> int:
         _, body = request(base, f"/api/vna/runs/{run_id}/traces/0?max_points=500")
         trace = json.loads(body)
         assert min(trace["amplitude_db"]) < -1.0, "no resonance dip in simulated data"
-        saved = Path(data_dir) / "vna" / run["traces"][0]["file_name"]
+        saved = Path(data_dir) / run["traces"][0]["file_name"]
         with saved.open(newline="") as handle:
             rows = list(csv.DictReader(handle))
         assert len(rows) == 801, "saved trace has the wrong number of rows"
-        assert (Path(data_dir) / "vna" / run["background_file_name"]).exists()
+        assert (Path(data_dir) / run["background_file_name"]).exists()
     except AssertionError as exc:
         print(f"vna smoke: FAILED: {exc}")
         return 1

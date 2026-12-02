@@ -42,4 +42,6 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 15. **[COMPLETE in simulation 2026-12-02; not run on hardware or seen in a browser]** VNA noise reduction, after no FMR signal was visible: VNA averaging (`averages`, limit `FMR_VNA_MAX_AVERAGES`), a fresh 0 Oe background before every field (`background_mode`, default `each_field`), the field difference `Diff_Amp_dB` = 20 log10 |N_i / N_(i-1)| (backend, saved and plotted), and `<prefix>-settings.json` with every run setting. Tests in `tests/2026-12-02/test_vna_noise_reduction.py`. See `notes/2026-12-02.md`.
 
+16. **[COMPLETE in tests 2026-12-02; not seen in a browser]** Measurement data in the base folder `FMR_DATA_DIR` (may be outside the repo, e.g. `C:/Users/suzukilab/Desktop/data`; approved in AGENTS.md), shared by lock-in and VNA runs, with user-made subfolders. VNA file names carry power, IF bandwidth, averages and points. The VNA page plots the imaginary and real parts on their own axes. Tests: `tests/2026-12-02/test_data_location_and_names.py`.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

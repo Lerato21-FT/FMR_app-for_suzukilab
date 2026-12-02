@@ -271,7 +271,7 @@ class Defaults(StrictModel):
     )
     data_dir: str = Field(
         description="Where save_folder is created: relative to the repository "
-        "when inside it (e.g. 'data/measurements'), otherwise absolute."
+        "when inside it (e.g. 'data'), otherwise absolute (e.g. Desktop/data)."
     )
 
 

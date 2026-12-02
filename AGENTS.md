@@ -20,9 +20,12 @@ change the design.
   truly unavoidable, stop, explain why, and wait for my explicit approval of
   that specific install. Expect the answer to be no.
 - Every change on the host happens inside this repository. Nothing is written
-  outside this directory tree, including measurement data and tool caches. An
-  agent's own memory or global instruction file is the only possible
-  exception, and only when I have agreed.
+  outside this directory tree, including tool caches and test data. There are
+  two exceptions. First, the running app saves measurement data under the base
+  folder that I set as `FMR_DATA_DIR` in `.env`, for example
+  `C:/Users/suzukilab/Desktop/data` (approved 2026-12-02). Agents never write
+  there themselves, and tests never use it. Second, an agent's own memory or
+  global instruction file, only when I have agreed.
 - Powerful commands (pip, curl, wget, and their like) run only inside Makefile
   targets. Never run them as one-off commands, and never tuck them inside a
   longer command or script. Anything run more than once (testing, validation,

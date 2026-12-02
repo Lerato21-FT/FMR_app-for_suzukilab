@@ -100,14 +100,15 @@ def _config(data_dir):
 
 
 def test_defaults_report_where_folders_are_created(tmp_path):
-    inside = _config(PROJECT_ROOT / "data" / "measurements")
+    inside = _config(PROJECT_ROOT / "data")
     with TestClient(create_app(inside)) as client:
         body = client.get("/api/settings/defaults").json()
-    assert body["data_dir"] == "data/measurements"
+    assert body["data_dir"] == "data"
     assert body["settings"]["save_folder"] == ""
-    with TestClient(create_app(_config(tmp_path))) as client:
+    outside = PROJECT_ROOT.parent  # an absolute folder outside the repository
+    with TestClient(create_app(_config(outside))) as client:
         body = client.get("/api/settings/defaults").json()
-    assert body["data_dir"] == tmp_path.resolve().as_posix()
+    assert body["data_dir"] == outside.resolve().as_posix()
 
 
 def test_api_rejects_an_escaping_folder(tmp_path):
