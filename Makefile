@@ -37,7 +37,7 @@ export UV_CACHE_DIR := $(CURDIR)/.cache/uv
 export PIP_DISABLE_PIP_VERSION_CHECK := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check vna-check vna-hardware-run review fresh-verify clean
+.PHONY: help install lock vendor run run-sim test lint fmt smoke verify hardware-check vna-check vna-hardware-run rename-vna-fields review fresh-verify clean
 
 help:
 	@printf '%s\n' \
@@ -57,6 +57,7 @@ help:
 	'  hardware-check  Identify the real instruments (*IDN?) without changing outputs' \
 	'  vna-check       Identify the SR830 and the VNA one at a time (*IDN? only)' \
 	'  vna-hardware-run  Short real VNA run (100/200 Oe, -10 dBm) via a running app' \
+	'  rename-vna-fields  DIR=<folder> [APPLY=1]: old VNA field names to the new ones' \
 	'  review          Check patch whitespace and show git status' \
 	'  fresh-verify    Clone the committed branch into .cache/ and run verify' \
 	'' \
@@ -120,6 +121,11 @@ vna-check: install
 # Needs `make run` (hardware mode) already running in another terminal.
 vna-hardware-run: install
 	$(PY) tests/2026-12-02/vna_hardware_run.py
+
+# Lists the renames; APPLY=1 makes them. Only the file name and header change.
+rename-vna-fields: install
+	@test -n "$(DIR)" || { echo "Usage: make rename-vna-fields DIR=<folder> [APPLY=1]"; exit 2; }
+	PYTHONPATH=src $(PY) -m app.rename_vna_fields "$(DIR)" $(if $(APPLY),--apply)
 
 review:
 	git diff --check

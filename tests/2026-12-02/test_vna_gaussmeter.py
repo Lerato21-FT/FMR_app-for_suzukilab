@@ -100,19 +100,19 @@ def test_names_carry_the_measured_field_and_the_calibration():
         file_prefix="vna_LFO48",
     )
     assert trace_relative_path(s, 1, 1499.6, 1503.24) == (
-        "lerato/vna_LFO48-001-+1499.6Oe-meas+1503.2Oe-984OeV-1.544x-11.956Oe-"
+        "lerato/vna_LFO48-001-+1499.6Oe-sample+1503.2Oe-984OeV-1.544x-11.956Oe-"
         "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
     assert background_relative_path(s, 3, -0.31) == (
-        "lerato/vna_LFO48-003-background-meas-0000.3Oe-984OeV-1.544x-11.956Oe-"
+        "lerato/vna_LFO48-003-background-sample-0000.3Oe-984OeV-1.544x-11.956Oe-"
         "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
 
 
 def test_planned_names_mark_the_field_as_not_yet_measured():
     steps, _ = plan_field_steps(settings())
-    assert "-meas?Oe-" in steps[0].file_name
-    assert "-meas?Oe-" in steps[0].background_file_name
+    assert "-sample?Oe-" in steps[0].file_name
+    assert "-sample?Oe-" in steps[0].background_file_name
 
 
 # A run -------------------------------------------------------------------------
@@ -135,27 +135,27 @@ def test_each_file_saves_the_gaussmeter_reading_taken_before_the_sweep(tmp_path,
     for trace in status.traces:
         assert trace.state is SweepState.COMPLETE
         expected = trace.field_oe + REMANENCE_OE
-        assert trace.measured_field_oe == pytest.approx(expected, abs=0.5)
+        assert trace.sample_field_oe == pytest.approx(expected, abs=0.5)
         # The saved name is the real one, with the measured field in it.
-        assert f"meas{trace.measured_field_oe:+07.1f}Oe" in trace.file_name
+        assert f"sample{trace.sample_field_oe:+07.1f}Oe" in trace.file_name
         rows = read_csv(tmp_path / trace.file_name)
         assert list(rows[0]) == list(TRACE_HEADER)
         for row in rows[:3]:
-            assert float(row["Field_Oe"]) == pytest.approx(trace.field_oe)
+            assert float(row["Field_Nominal_Oe"]) == pytest.approx(trace.field_oe)
             assert float(row["Aux_Out_V"]) == pytest.approx(trace.aux_voltage_v)
-            meas = float(row["Field_Meas_Oe"])
-            raw = float(row["Field_Raw"])
-            assert meas == pytest.approx(trace.measured_field_oe)
+            meas = float(row["Field_Sample_Oe"])
+            raw = float(row["Field_Probe_Oe"])
+            assert meas == pytest.approx(trace.sample_field_oe)
             assert meas == pytest.approx(
                 cal.gaussmeter_scale * raw + cal.gaussmeter_offset_oe
             )
         background = read_csv(tmp_path / trace.background_file_name)
         assert list(background[0]) == list(BACKGROUND_HEADER)
-        assert float(background[0]["Field_Meas_Oe"]) == pytest.approx(
+        assert float(background[0]["Field_Sample_Oe"]) == pytest.approx(
             REMANENCE_OE, abs=0.5
         )
-    assert status.background_measured_field_oe == pytest.approx(REMANENCE_OE, abs=0.5)
-    assert "meas?" not in status.background_file_name
+    assert status.background_sample_field_oe == pytest.approx(REMANENCE_OE, abs=0.5)
+    assert "sample?" not in status.background_file_name
     assert (tmp_path / status.background_file_name).exists()
 
 
@@ -227,7 +227,7 @@ def test_vna_page_has_gaussmeter_calibration_and_shows_measured_fields():
     assert 'name="calibration.gaussmeter_scale"' in page
     assert 'name="calibration.gaussmeter_offset_oe"' in page
     script = (WEB / "vna.js").read_text(encoding="utf-8")
-    assert "measured_field_oe" in script
+    assert "sample_field_oe" in script
 
 
 def test_lockin_page_shows_expected_and_measured_field():

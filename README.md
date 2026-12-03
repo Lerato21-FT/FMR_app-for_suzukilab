@@ -250,21 +250,22 @@ peak at the previous field's.
 
 **Fields.** Each field is converted to an Aux Out voltage with the VNA
 calibration, by default **984 Oe/V, not inverted** (the script's values),
-and rounded to 1 mV. That gives the **expected** field. Before every
+and rounded to 1 mV. That gives the **nominal** field. Before every
 VNA sweep (each field and each background), after the settle wait, the app
-reads the Lake Shore 425 once and applies the gaussmeter calibration
+reads the Lake Shore 425 once. Its Hall probe sits below the sample, so that
+is the **probe** field; the gaussmeter calibration
 `H = scale × reading + offset` (default 1.544 and −11.956 Oe, editable on the
-page, as in lock-in mode). That is the **measured** field. The run table
-shows both. If the gaussmeter can't be read, the run fails before sweeping
+page, as in lock-in mode) maps it to the field **at the sample**. The run
+table shows the nominal field and the field at the sample. If the gaussmeter can't be read, the run fails before sweeping
 and shuts down safely.
 
 **Saved data** goes to `<FMR_DATA_DIR>/<save folder>/`, the same base folder
 as lock-in runs, and files are never overwritten. Trace and background
-names end with `meas<measured field>Oe-<calibration>-<sweep>`: the measured
-field, the conversions (`984OeV-1.544x-11.956Oe`, i.e. Oe per Aux Out volt,
+names end with `sample<field at the sample>Oe-<calibration>-<sweep>`: the
+field at the sample, the conversions (`984OeV-1.544x-11.956Oe`, i.e. Oe per Aux Out volt,
 negative when inverted, then gaussmeter scale and offset) and the sweep
-settings (`<power>dBm-<IFBW>Hz-<N>avg-<points>pts`). The measured field is
-known only when the file is saved, so the preview shows `meas?Oe`. A run is
+settings (`<power>dBm-<IFBW>Hz-<N>avg-<points>pts`). The sample field is
+known only when the file is saved, so the preview shows `sample?Oe`. A run is
 refused if its `<prefix>-settings.json` already exists:
 
 - `<prefix>-settings.json`: every run setting (power, IF bandwidth,
@@ -272,19 +273,25 @@ refused if its `<prefix>-settings.json` already exists:
   strings (VNA, SR830, Lake Shore), the start time and the app's git branch
   and commit.
 - Backgrounds: `<prefix>-<index>-background-<tags>.csv`, one per field (e.g.
-  `vna-003-background-meas+0000.4Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`),
+  `vna-003-background-sample+0000.4Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`),
   or `<prefix>-background-<tags>.csv` once per run.
-  Columns: `Frequency_Hz, Field_Oe, Raw_Real, Raw_Imag, Aux_Out_V, Field_Raw, Field_Meas_Oe`.
-- `<prefix>-<index>-<expected field>Oe-<tags>.csv`, one per field (e.g.
-  `vna-003-+0738.0Oe-meas+0741.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`):
-  `Frequency_Hz, Field_Oe, Norm_Amp_dB, Imag_Part, Real_Part, Raw_Real,
-  Raw_Imag, Diff_Amp_dB, Aux_Out_V, Field_Raw, Field_Meas_Oe`. `Field_Oe` is
-  the expected field; `Field_Raw` is the uncorrected Lake Shore reading and
-  `Field_Meas_Oe` the calibrated one. The first four columns are the
-  old script's; `Norm_* = S / S_background` (that field's own background in
+  Columns: `Frequency_Hz, Field_Nominal_Oe, Raw_Real, Raw_Imag, Aux_Out_V,
+  Field_Probe_Oe, Field_Sample_Oe`.
+- `<prefix>-<index>-<nominal field>Oe-<tags>.csv`, one per field (e.g.
+  `vna-003-+0738.0Oe-sample+0741.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`):
+  `Frequency_Hz, Field_Nominal_Oe, Norm_Amp_dB, Imag_Part, Real_Part,
+  Raw_Real, Raw_Imag, Diff_Amp_dB, Aux_Out_V, Field_Probe_Oe,
+  Field_Sample_Oe`. `Field_Nominal_Oe` is Aux Out × Oe/V (the old script's
+  `Field_Oe`); `Field_Probe_Oe` is the uncorrected Lake Shore reading below
+  the sample and `Field_Sample_Oe` the calibrated field at the sample.
+  `Norm_Amp_dB` and `Imag_Part` are named as in the old script; `Norm_* = S / S_background` (that field's own background in
   the default mode), `Norm_Amp_dB = 20 log10 |S / S_background|`, and
   `Diff_Amp_dB = 20 log10 |N_i / N_(i−1)|`, the normalized trace divided by
   the previous measured field's (`nan` for the first field).
+- Files saved on 2026-12-02/03 used `meas…Oe` and the columns `Field_Oe`,
+  `Field_Raw`, `Field_Meas_Oe`. `make rename-vna-fields DIR=<folder>` lists
+  the new names; add `APPLY=1` to rename them. Only the file name and the
+  header row change, and nothing is overwritten.
 
 **Plots.** The page shows, for the selected field, either the normalized
 amplitude or the field difference (dB; the **Show** menu), then the

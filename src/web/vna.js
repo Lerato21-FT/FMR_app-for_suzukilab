@@ -219,7 +219,7 @@ function applyStatus(status) {
   els.runStatus.textContent =
     `Run ${status.state}: ${done} of ${status.traces.length} fields measured.` +
     (status.background_saved
-      ? ` Latest background: gaussmeter ${status.background_measured_field_oe.toFixed(1)} Oe.`
+      ? ` Latest background: H at sample ${status.background_sample_field_oe.toFixed(1)} Oe.`
       : " Background not yet measured.");
   const problems = [];
   if (status.error) problems.push(status.error);
@@ -229,8 +229,8 @@ function applyStatus(status) {
   els.previewRows.replaceChildren(...status.traces.map((t) => {
     const tr = document.createElement("tr");
     if (t.index === status.current_index) tr.className = "current";
-    const measuredOe = t.measured_field_oe === null ? "—" : t.measured_field_oe.toFixed(1);
-    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(measuredOe), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
+    const sampleOe = t.sample_field_oe === null ? "—" : t.sample_field_oe.toFixed(1);
+    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(sampleOe), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
     return tr;
   }));
 
@@ -239,7 +239,7 @@ function applyStatus(status) {
   els.traceSelect.replaceChildren(...measured.map((t) => {
     const option = document.createElement("option");
     option.value = String(t.index);
-    option.textContent = `${t.field_oe.toFixed(1)} Oe (measured ${t.measured_field_oe.toFixed(1)} Oe)`;
+    option.textContent = `${t.field_oe.toFixed(1)} Oe nominal (sample ${t.sample_field_oe.toFixed(1)} Oe)`;
     return option;
   }));
   if (measured.length) {

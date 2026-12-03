@@ -70,7 +70,7 @@ def test_run_saves_background_and_one_file_per_field(tmp_path):
     assert len(background) == 801
     assert list(background[0])[:4] == [
         "Frequency_Hz",
-        "Field_Oe",
+        "Field_Nominal_Oe",
         "Raw_Real",
         "Raw_Imag",
     ]
@@ -78,7 +78,7 @@ def test_run_saves_background_and_one_file_per_field(tmp_path):
     assert len(rows) == 801
     assert list(rows[0]) == [
         "Frequency_Hz",
-        "Field_Oe",
+        "Field_Nominal_Oe",
         "Norm_Amp_dB",
         "Imag_Part",
         "Real_Part",
@@ -86,8 +86,8 @@ def test_run_saves_background_and_one_file_per_field(tmp_path):
         "Raw_Imag",
         "Diff_Amp_dB",
         "Aux_Out_V",
-        "Field_Raw",
-        "Field_Meas_Oe",
+        "Field_Probe_Oe",
+        "Field_Sample_Oe",
     ]
     assert float(rows[0]["Frequency_Hz"]) == 4.0e9
     assert float(rows[-1]["Frequency_Hz"]) == 8.0e9

@@ -101,7 +101,7 @@ class _VnaRun:
         self.current_index: int | None = None
         self.background_file_name = background_relative_path(settings)
         self.background_saved = False
-        self.background_measured_field_oe: float | None = None
+        self.background_sample_field_oe: float | None = None
         self.settings_file_name = settings_relative_path(settings)
         self.traces = [
             VnaTraceSummary(
@@ -131,7 +131,7 @@ class _VnaRun:
                 current_index=self.current_index,
                 background_file_name=self.background_file_name,
                 background_saved=self.background_saved,
-                background_measured_field_oe=self.background_measured_field_oe,
+                background_sample_field_oe=self.background_sample_field_oe,
                 settings_file_name=self.settings_file_name,
                 traces=[t.model_copy() for t in self.traces],
                 error=self.error,
@@ -200,7 +200,7 @@ class VnaRunner:
         Raises:
             VnaRunSettingsError: if a limit is broken or the settings file
                 (written first by every run with this prefix and folder)
-                already exists. Trace names hold the measured field, so they
+                already exists. Trace names hold the sample field, so they
                 are known only when saved; the store never overwrites them.
             RunConflictError: if any run (lock-in or VNA) is active.
         """
@@ -405,19 +405,19 @@ class VnaRunner:
         self._sleep(settings.background_wait_ms / 1000)
         if run.stop_event.is_set():
             return None
-        raw_field, measured = self._read_field(lab, settings)
+        probe_field_oe, sample_field_oe = self._read_field(lab, settings)
         background = lab.vna.capture()
         if len(background) != len(axis):
             raise ValueError(
                 f"VNA returned {len(background)} points; expected {len(axis)}"
             )
         field = field_for_aux_voltage(volts, settings.calibration)
-        file_name = background_relative_path(settings, index, measured)
+        file_name = background_relative_path(settings, index, sample_field_oe)
         self._store.write_rows(
             file_name,
             BACKGROUND_HEADER,
             [
-                (hz, field, b.real, b.imag, volts, raw_field, measured)
+                (hz, field, b.real, b.imag, volts, probe_field_oe, sample_field_oe)
                 for hz, b in zip(axis, background, strict=True)
             ],
         )
@@ -425,12 +425,12 @@ class VnaRunner:
             if not run.background_saved:  # the status names the first one
                 run.background_file_name = file_name
             run.background_saved = True
-            run.background_measured_field_oe = measured
+            run.background_sample_field_oe = sample_field_oe
         return background, file_name
 
     @staticmethod
     def _read_field(lab: VnaLab, settings: VnaRunSettings) -> tuple[float, float]:
-        """Return the raw gaussmeter reading and the calibrated field (Oe).
+        """Return the probe reading (below the sample) and the field at the sample.
 
         Raises:
             RuntimeError: if the gaussmeter cannot be read.
@@ -465,8 +465,10 @@ class VnaRunner:
         if run.stop_event.is_set():
             run.set_trace(step.index, state=SweepState.STOPPED)
             return None
-        raw_field, measured = self._read_field(lab, run.settings)
-        run.set_trace(step.index, measured_field_oe=measured, raw_field=raw_field)
+        probe_field_oe, sample_field_oe = self._read_field(lab, run.settings)
+        run.set_trace(
+            step.index, sample_field_oe=sample_field_oe, probe_field_oe=probe_field_oe
+        )
         raw = lab.vna.capture()
         if len(raw) != len(axis):
             raise ValueError(f"VNA returned {len(raw)} points; expected {len(axis)}")
@@ -477,7 +479,7 @@ class VnaRunner:
         )
         diff_column = difference or [math.nan] * len(axis)
         file_name = trace_relative_path(
-            run.settings, step.index, step.field_oe, measured
+            run.settings, step.index, step.field_oe, sample_field_oe
         )
         volts = step.aux_voltage_v
         self._store.write_rows(
@@ -494,8 +496,8 @@ class VnaRunner:
                     r.imag,
                     d,
                     volts,
-                    raw_field,
-                    measured,
+                    probe_field_oe,
+                    sample_field_oe,
                 )
                 for hz, a, n, r, d in zip(
                     axis, db, normalized, raw, diff_column, strict=True

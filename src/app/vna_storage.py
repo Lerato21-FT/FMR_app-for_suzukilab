@@ -1,19 +1,21 @@
 """Save VNA traces as CSV files under the data base folder (``FMR_DATA_DIR``).
 
-Columns keep the original VNA script's names (``Frequency_Hz``, ``Field_Oe``,
-``Norm_Amp_dB``, ``Imag_Part``) and add the real part and the raw complex
-S-parameter, so nothing measured is lost. The last column, ``Diff_Amp_dB``,
-is the field difference 20 log10 |N_i / N_(i-1)| (``nan`` for the first
-field). Then come the Aux Out voltage, the raw gaussmeter reading taken
-before the sweep, and that reading calibrated (``Field_Meas_Oe``);
-``Field_Oe`` stays the expected field, Aux Out x Oe/V.
+Columns: ``Frequency_Hz``, ``Field_Nominal_Oe`` (Aux Out x Oe/V; the
+original VNA script called it ``Field_Oe``), ``Norm_Amp_dB``, ``Imag_Part``,
+the real part and the raw complex S-parameter, so nothing measured is lost.
+``Diff_Amp_dB`` is the field difference 20 log10 |N_i / N_(i-1)| (``nan``
+for the first field). Then come the Aux Out voltage, the Lake Shore reading
+taken before the sweep (``Field_Probe_Oe``: the Hall probe sits below the
+sample) and that reading calibrated to the field at the sample position
+(``Field_Sample_Oe``).
 
 Backgrounds have their own files: one per field (``<prefix>-NNN-background-
 ...csv``, the default) or one per run (``<prefix>-background-...csv``).
 ``<prefix>-settings.json`` records the run's settings and instruments.
 
-Trace and background names carry the measured field (``meas+0741.2Oe``;
-``meas?Oe`` in planned names, before it is known), the calibration
+Trace and background names carry the field at the sample
+(``sample+0741.2Oe``; ``sample?Oe`` in planned names, before it is
+measured), the calibration
 (:func:`calibration_tag`) and the sweep settings (:func:`sweep_tag`).
 """
 
@@ -25,7 +27,7 @@ from app.vna_models import VnaRunSettings
 
 TRACE_HEADER = (
     "Frequency_Hz",
-    "Field_Oe",
+    "Field_Nominal_Oe",
     "Norm_Amp_dB",
     "Imag_Part",
     "Real_Part",
@@ -33,20 +35,20 @@ TRACE_HEADER = (
     "Raw_Imag",
     "Diff_Amp_dB",
     "Aux_Out_V",
-    "Field_Raw",
-    "Field_Meas_Oe",
+    "Field_Probe_Oe",
+    "Field_Sample_Oe",
 )
 BACKGROUND_HEADER = (
     "Frequency_Hz",
-    "Field_Oe",
+    "Field_Nominal_Oe",
     "Raw_Real",
     "Raw_Imag",
     "Aux_Out_V",
-    "Field_Raw",
-    "Field_Meas_Oe",
+    "Field_Probe_Oe",
+    "Field_Sample_Oe",
 )
 
-#: Stands for the measured field in names planned before it is measured.
+#: Stands for the sample field in names planned before it is measured.
 UNMEASURED = "?"
 
 
@@ -90,45 +92,45 @@ def calibration_tag(settings: VnaRunSettings) -> str:
     )
 
 
-def _measured(measured_oe: float | None) -> str:
-    text = UNMEASURED if measured_oe is None else f"{measured_oe:+07.1f}"
-    return f"meas{text}Oe"
+def _sample(sample_oe: float | None) -> str:
+    text = UNMEASURED if sample_oe is None else f"{sample_oe:+07.1f}"
+    return f"sample{text}Oe"
 
 
-def _tags(settings: VnaRunSettings, measured_oe: float | None) -> str:
-    return f"{_measured(measured_oe)}-{calibration_tag(settings)}-{sweep_tag(settings)}"
+def _tags(settings: VnaRunSettings, sample_oe: float | None) -> str:
+    return f"{_sample(sample_oe)}-{calibration_tag(settings)}-{sweep_tag(settings)}"
 
 
 def trace_relative_path(
     settings: VnaRunSettings,
     index: int,
     field_oe: float,
-    measured_oe: float | None = None,
+    sample_oe: float | None = None,
 ) -> str:
     """Return one field's file path.
 
-    For example ``vna-003-+0738.0Oe-meas+0741.2Oe-984OeV-1.544x-11.956Oe-
-    +5.0dBm-1000Hz-16avg-8001pts.csv``: the expected field, the measured
-    field (``meas?Oe`` while ``measured_oe`` is None), the calibration and
+    For example ``vna-003-+0738.0Oe-sample+0741.2Oe-984OeV-1.544x-11.956Oe-
+    +5.0dBm-1000Hz-16avg-8001pts.csv``: the nominal field, the field at the
+    sample (``sample?Oe`` while ``sample_oe`` is None), the calibration and
     the sweep settings.
     """
     return _in_folder(
         settings,
         f"{settings.file_prefix}-{index:03d}-{field_oe:+07.1f}Oe-"
-        f"{_tags(settings, measured_oe)}.csv",
+        f"{_tags(settings, sample_oe)}.csv",
     )
 
 
 def background_relative_path(
-    settings: VnaRunSettings, index: int = 0, measured_oe: float | None = None
+    settings: VnaRunSettings, index: int = 0, sample_oe: float | None = None
 ) -> str:
     """Return the background file for field ``index``.
 
     With a background per field: ``vna-003-background-<tags>.csv``; with one
     per run: ``vna-background-<tags>.csv`` for every field, where ``<tags>``
-    are the measured field, :func:`calibration_tag` and :func:`sweep_tag`.
+    are the sample field, :func:`calibration_tag` and :func:`sweep_tag`.
     """
-    tags = _tags(settings, measured_oe)
+    tags = _tags(settings, sample_oe)
     if settings.background_mode == "once":
         return _in_folder(settings, f"{settings.file_prefix}-background-{tags}.csv")
     return _in_folder(

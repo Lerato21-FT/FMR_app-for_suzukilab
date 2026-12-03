@@ -117,8 +117,8 @@ ramping, the save-folder rules and `make verify`.
 | `run_guard.py` | `RunGuard`: one owner ("lock-in" or "VNA") at a time. `create_app` builds one guard and gives it to both runners, because both modes drive the same Kepco supply through the SR830 Aux Out |
 | `vna_models.py` | `VnaRunSettings` (sweep incl. `averages`, fields, `background_mode` = `each_field` (default) or `once`, waits, ramp, `VnaCalibration`, save folder), `VnaLimits` (incl. `max_averages`), preview, status and trace models (`VnaTrace.difference_db`). `s_parameter` and `background_mode` are `Literal`s, so no free text reaches SCPI |
 | `vna_processing.py` | Field ↔ Aux Out (1 mV rounding), the gaussmeter calibration (`gaussmeter_field_oe`), the field plan (each step names its background file), `check_vna_limits`, the frequency axis, `normalize` (S / S_background), `amplitude_db`, `field_difference_db` (20 log10 \|N_i / N_(i−1)\|), decimation and the preview (counts backgrounds and averages) |
-| `vna_measurement.py` | `VnaRunner`: saves `<prefix>-settings.json`, then per field (default) a fresh background followed by the field's sweep, or one background first; reads the Lake Shore once before every sweep (a failed reading fails the run before sweeping); saves each file as it goes, named with the measured field, with the field difference against the previous measured field; `_safe_shutdown` (device clear, VNA output off and read back, continuous sweep, ramp to 0) runs on every exit; then the guard is released |
-| `vna_storage.py` | `VnaTraceStore` (a `SweepStore` subclass, so the same outside-the-directory refusal and no-overwrite rules) writes CSVs and the settings JSON under `FMR_DATA_DIR`, the base folder shared with lock-in runs; names carry the measured field, `calibration_tag()` (Oe/V, gaussmeter scale and offset) and `sweep_tag()` (power, IF bandwidth, averages, points); planned names show `meas?Oe`, so `start` refuses a run only when its settings file exists, and the store's no-overwrite rule covers the rest. Columns end with `Aux_Out_V, Field_Raw, Field_Meas_Oe` |
+| `vna_measurement.py` | `VnaRunner`: saves `<prefix>-settings.json`, then per field (default) a fresh background followed by the field's sweep, or one background first; reads the Lake Shore once before every sweep (a failed reading fails the run before sweeping); saves each file as it goes, named with the field at the sample, with the field difference against the previous measured field; `_safe_shutdown` (device clear, VNA output off and read back, continuous sweep, ramp to 0) runs on every exit; then the guard is released |
+| `vna_storage.py` | `VnaTraceStore` (a `SweepStore` subclass, so the same outside-the-directory refusal and no-overwrite rules) writes CSVs and the settings JSON under `FMR_DATA_DIR`, the base folder shared with lock-in runs; names carry the field at the sample (`sample+0741.2Oe`), `calibration_tag()` (Oe/V, gaussmeter scale and offset) and `sweep_tag()` (power, IF bandwidth, averages, points); planned names show `sample?Oe`, so `start` refuses a run only when its settings file exists, and the store's no-overwrite rule covers the rest. The field columns are `Field_Nominal_Oe` (Aux Out × Oe/V), `Field_Probe_Oe` (Lake Shore, probe below the sample) and `Field_Sample_Oe` (calibrated) |
 | `version.py` | `app_version()`: the git branch and commit, read from `.git` without a subprocess, for the settings file |
 | `instruments/vna.py` | `RohdeSchwarzVna`: the SCPI from the old script, plus free-run trigger and averaging (`SENS1:AVER`, `SENS1:SWE:COUN`); `configure` never turns RF on; `capture` clears the average and stretches the VISA timeout to cover all averaged sweeps; `abort` (device clear) and `output_enabled` serve the safe shutdown |
 | `instruments/simulated_vna.py` | Simulated SR830, Lake Shore (with an optional remanence and a failing mode for tests) and VNA: cable-like background × (1 − depth · Lorentzian) at the in-plane Kittel frequency; noise ∝ 1/√averages; optional gain drift, stuck sweeps and a stuck output for tests |
@@ -139,8 +139,11 @@ combined acquisition page. Tests are in `tests/2026-12-01/` and
 `tests/2026-12-02/`, and `make smoke`
 also runs `vna_smoke_check.py`.
 
-VNA mode records both the expected field (Aux Out × Oe/V) and the
-Lake Shore reading, raw and calibrated. Its calibration (984 Oe/V, not
+VNA mode records the nominal field (Aux Out × Oe/V) and the Lake Shore
+reading: the probe field (the Hall probe sits below the sample) and, after
+the gaussmeter calibration, the field at the sample.
+`app/rename_vna_fields.py` (`make rename-vna-fields`) renames files saved
+with the earlier names (`meas…Oe`, `Field_Oe`, `Field_Raw`, `Field_Meas_Oe`). Its calibration (984 Oe/V, not
 inverted; gaussmeter 1.544 × raw − 11.956 Oe) is separate from lock-in
 mode's (996.3 Oe/V, inverted) until the lab confirms which magnet and supply
 each setup uses. In lock-in mode each `DataPoint` also carries
