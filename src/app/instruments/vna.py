@@ -158,6 +158,11 @@ class RohdeSchwarzVna:
             complex(re, im) for re, im in zip(values[0::2], values[1::2], strict=True)
         ]
 
-    def release(self) -> None:
-        """Return to continuous sweeping, as the front panel expects."""
-        self._resource.write("INIT1:CONT ON")
+    def stop_sweeping(self) -> None:
+        """Leave the VNA idle: continuous sweeping off (``INIT1:CONT OFF``).
+
+        The front panel then holds the last trace until someone presses
+        Continuous or Single. The trigger source is left as it is (free run
+        after ``configure``).
+        """
+        self._resource.write("INIT1:CONT OFF")

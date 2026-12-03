@@ -216,11 +216,11 @@ class SimulatedVna:
             trace.append(background * response + noise)
         return trace
 
-    def release(self) -> None:
-        """Return to continuous sweeping."""
-        self._state.commands.append("release")
+    def stop_sweeping(self) -> None:
+        """Turn continuous sweeping off (ignored while busy, like the ZNB)."""
+        self._state.commands.append("stop sweeping")
         if not self._state.busy:
-            self._state.continuous = True
+            self._state.continuous = False
 
 
 @dataclass

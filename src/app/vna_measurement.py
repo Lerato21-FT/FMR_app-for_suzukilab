@@ -15,8 +15,8 @@ A run:
    preceded by one gaussmeter reading; a failed reading fails the run
    before the sweep, so nothing is saved without its field;
 4. however it ends (finished, stopped or failed), aborts any pending VNA
-   operation, turns the output off and checks it, returns the VNA to
-   continuous sweeping, and ramps the field to zero.
+   operation, turns the output off and checks it, turns continuous
+   sweeping off (the VNA is left idle), and ramps the field to zero.
 
 Only one run, lock-in or VNA, is active at a time (:class:`RunGuard`).
 """
@@ -600,7 +600,7 @@ class VnaRunner:
            on a sweep silently drops commands, including ``OUTP1 OFF``;
         2. turn the RF output off;
         3. read the output back, retry once, and fail if it is still on;
-        4. return the VNA to continuous sweeping;
+        4. turn continuous sweeping off, so the VNA is idle between runs;
         5. ramp the field to zero.
         """
         errors: list[str] = []
@@ -608,7 +608,7 @@ class VnaRunner:
             ("VNA abort", lab.vna.abort),
             ("VNA output off", lambda: lab.vna.set_output(False)),
             ("VNA output check", lambda: _confirm_output_off(lab.vna)),
-            ("VNA continuous sweep", lab.vna.release),
+            ("VNA stop sweeping", lab.vna.stop_sweeping),
         ]
         if magnet is not None:
             steps.append(

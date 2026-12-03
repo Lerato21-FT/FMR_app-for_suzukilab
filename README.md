@@ -242,9 +242,15 @@ still works.
    With **background "once, at the start"**, one background is taken before
    the first field instead, as the original script did.
 4. However the run ends (finished, stopped or failed), any pending VNA
-   operation is aborted, the VNA output is turned off and read back, the VNA
-   returns to continuous sweeping, and the field ramps to zero. The original
+   operation is aborted, the VNA output is turned off and read back,
+   continuous sweeping is turned off (`INIT1:CONT OFF`, so the VNA is idle
+   between runs), and the field ramps to zero. The original
    script left the magnet at its last voltage.
+
+   The VNA screen then holds the last trace; press Continuous (or Single)
+   on the front panel to sweep by hand. Each run sets the trigger source to
+   free run and switches continuous sweeping off itself, so a VNA left on
+   Manual trigger or in continuous mode does not affect the next run.
 
 **Seeing a weak signal.** Noise falls as √(IF bandwidth) and as 1/√(averages);
 both make a trace take longer (about points ÷ IF bandwidth × averages). More

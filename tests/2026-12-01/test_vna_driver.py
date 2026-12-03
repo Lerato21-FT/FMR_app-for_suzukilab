@@ -106,7 +106,8 @@ def test_capture_rejects_an_odd_number_of_values():
         vna.capture()
 
 
-def test_release_returns_the_vna_to_continuous_sweeping():
+def test_stop_sweeping_leaves_continuous_sweeping_off():
+    # Was release() -> INIT1:CONT ON until 2026-12-03 (now idle after a run).
     resource = FakeResource()
-    RohdeSchwarzVna(resource).release()
-    assert resource.writes == ["INIT1:CONT ON"]
+    RohdeSchwarzVna(resource).stop_sweeping()
+    assert resource.writes == ["INIT1:CONT OFF"]

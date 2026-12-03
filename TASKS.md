@@ -52,4 +52,6 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 20. **[COMPLETE in tests 2026-12-03]** Lock-in files are comma-separated (field, X, phase, remanence), like the LabVIEW VI's files, so the analysis app's comma `csv.reader` reads them. Test: `tests/2026-12-03/test_lockin_commas.py`.
 
+21. **[COMPLETE in simulation 2026-12-03; not run on hardware]** The VNA is idle between runs: the shutdown turns continuous sweeping off (`INIT1:CONT OFF`) after RF is confirmed off, instead of `INIT1:CONT ON`. The trigger source stays free run (set at the start of every run). Test: `tests/2026-12-03/test_vna_idle_after_run.py`.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

@@ -50,7 +50,7 @@ def make_runner(tmp_path, sim=None, guard=None, sleep=lambda _s: None):
 def assert_safe(sim):
     assert sim.state.rf_on is False
     assert sim.state.aux_v[0] == 0.0
-    assert sim.state.continuous is True
+    assert sim.state.continuous is False  # idle after a run (2026-12-03)
 
 
 def read_csv(path):

@@ -97,7 +97,7 @@ def test_rf_is_off_after_a_capture_timeout_that_leaves_the_vna_stuck(tmp_path):
     assert "timeout" in status.error.lower()
     assert status.shutdown_errors == []
     assert sim.state.rf_on is False
-    assert sim.state.continuous is True
+    assert sim.state.continuous is False  # idle after a run (2026-12-03)
     assert sim.state.aux_v[0] == 0.0
     commands = sim.state.commands
     assert commands.index("abort") < commands.index("output False")

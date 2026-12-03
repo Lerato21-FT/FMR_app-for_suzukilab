@@ -155,8 +155,8 @@ class VectorNetworkAnalyzer(Protocol):
         """Trigger one sweep, wait for it, and return the complex trace."""
         ...
 
-    def release(self) -> None:
-        """Return the VNA to continuous sweeping for front-panel use."""
+    def stop_sweeping(self) -> None:
+        """Leave the VNA idle, with continuous sweeping off."""
         ...
 
 
