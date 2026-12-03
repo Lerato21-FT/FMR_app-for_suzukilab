@@ -127,9 +127,12 @@ def test_each_file_saves_the_gaussmeter_reading_taken_before_the_sweep(tmp_path,
     status = runner.wait(runner.start(s).run_id, timeout_s=30)
     assert status.state is RunState.FINISHED, status.error
 
-    # Every capture is preceded by exactly one gaussmeter reading.
+    # Every capture is preceded by exactly one gaussmeter reading; the first
+    # and last readings are the remanence at 0 V (before and after the run).
     events = [c for c in sim.state.commands if c in ("read_field", "capture")]
-    assert events == ["read_field", "capture"] * (len(events) // 2)
+    middle = events[1:-1]
+    assert events[0] == events[-1] == "read_field"
+    assert middle == ["read_field", "capture"] * (len(middle) // 2)
 
     cal = s.calibration
     for trace in status.traces:
@@ -192,7 +195,7 @@ def test_the_settings_file_and_identify_include_the_gaussmeter(tmp_path):
 # Lock-in -----------------------------------------------------------------------
 
 
-def test_lockin_points_carry_the_expected_field_and_files_keep_three_columns(tmp_path):
+def test_lockin_points_carry_the_expected_field_and_files_keep_their_columns(tmp_path):
     sim = create_simulated_lab()
     runner = MeasurementRunner(
         lambda: sim.lab, SweepStore(tmp_path), Limits(), lambda _s: None
@@ -216,7 +219,7 @@ def test_lockin_points_carry_the_expected_field_and_files_keep_three_columns(tmp
             aux_voltage_to_field_oe(p.aux_voltage_v, s.calibration)
         )
     lines = (tmp_path / sweep_file_name(s, 10.0)).read_text().splitlines()
-    assert all(len(line.split("\t")) == 3 for line in lines)
+    assert all(len(line.split("\t")) == 4 for line in lines)  # H, X, phase, remanence
 
 
 # Pages -------------------------------------------------------------------------

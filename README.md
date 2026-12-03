@@ -153,8 +153,13 @@ outside the base folder.
 
 - **Name:** the LabVIEW pattern, for example
   `fmr-10000MHz-In-plane-000.0deg-+0dBm2.1OeRMS-.csv`.
-- **Content:** tab-delimited rows of field (Oe), X (V) and phase (deg), in
-  `%.6e` format, with no header.
+- **Content:** tab-delimited rows of field (Oe), X (V), phase (deg) and
+  remanence (Oe), in `%.6e` format, with no header. The remanence is the
+  field at the sample with Aux Out at 0 V, read with RF off just before
+  that frequency's sweep (gaussmeter calibration applied), the same on
+  every row. It is a real field left in the magnet, so nothing is
+  subtracted; the page shows it, and the reading after the final
+  ramp-down. A failed reading fails the run before RF goes on.
 - **Compatibility:** the FMR analysis app reads the first two columns and the
   frequency in the name unchanged.
 
@@ -276,14 +281,18 @@ refused if its `<prefix>-settings.json` already exists:
   `vna-003-background-sample+0000.4Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`),
   or `<prefix>-background-<tags>.csv` once per run.
   Columns: `Frequency_Hz, Field_Nominal_Oe, Raw_Real, Raw_Imag, Aux_Out_V,
-  Field_Probe_Oe, Field_Sample_Oe`.
+  Field_Probe_Oe, Field_Sample_Oe, Remanence_Sample_Oe`.
 - `<prefix>-<index>-<nominal field>Oe-<tags>.csv`, one per field (e.g.
   `vna-003-+0738.0Oe-sample+0741.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`):
   `Frequency_Hz, Field_Nominal_Oe, Norm_Amp_dB, Imag_Part, Real_Part,
   Raw_Real, Raw_Imag, Diff_Amp_dB, Aux_Out_V, Field_Probe_Oe,
-  Field_Sample_Oe`. `Field_Nominal_Oe` is Aux Out × Oe/V (the old script's
-  `Field_Oe`); `Field_Probe_Oe` is the uncorrected Lake Shore reading below
-  the sample and `Field_Sample_Oe` the calibrated field at the sample.
+  Field_Sample_Oe, Remanence_Sample_Oe`. `Field_Nominal_Oe` is Aux Out ×
+  Oe/V (the old script's `Field_Oe`); `Field_Probe_Oe` is the uncorrected
+  Lake Shore reading below the sample and `Field_Sample_Oe` the calibrated
+  field at the sample. `Remanence_Sample_Oe` is the field at the sample
+  with Aux Out at 0 V, read once at the start of the run with RF off (also
+  in `<prefix>-settings.json` and on the page, with the reading after the
+  final ramp-down); it is recorded, never subtracted.
   `Norm_Amp_dB` and `Imag_Part` are named as in the old script; `Norm_* = S / S_background` (that field's own background in
   the default mode), `Norm_Amp_dB = 20 log10 |S / S_background|`, and
   `Diff_Amp_dB = 20 log10 |N_i / N_(i−1)|`, the normalized trace divided by

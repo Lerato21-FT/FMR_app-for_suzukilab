@@ -87,7 +87,7 @@ def test_failure_mid_sweep_still_shuts_down_and_keeps_data(tmp_path):
 
     def failing_read():
         calls["n"] += 1
-        if calls["n"] > 50:
+        if calls["n"] > 51:  # the first reading is the remanence
             raise OSError("gaussmeter timeout")
         return original()
 
@@ -114,7 +114,7 @@ def test_stop_ramps_down_and_saves_partial_sweep(tmp_path):
 
     def read_then_stop():
         reads["n"] += 1
-        if reads["n"] == 20:
+        if reads["n"] == 21:  # the first reading is the remanence
             runner.stop(runner.latest_run_id())
         return original()
 
@@ -137,7 +137,7 @@ def test_skip_moves_to_next_frequency(tmp_path):
 
     def read_then_skip():
         reads["n"] += 1
-        if reads["n"] == 10:
+        if reads["n"] == 11:  # the first reading is the remanence
             runner.skip(runner.latest_run_id())
         return original()
 

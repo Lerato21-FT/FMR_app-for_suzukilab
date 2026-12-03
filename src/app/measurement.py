@@ -132,6 +132,7 @@ class _Run:
         self.unsaved: list[DataPoint] = []
         self.error: str | None = None
         self.shutdown_errors: list[str] = []
+        self.final_remanence_oe: float | None = None
         self.stop_event = threading.Event()
         self.skip_event = threading.Event()
         self.thread: threading.Thread | None = None
@@ -150,6 +151,7 @@ class _Run:
                 error=self.error,
                 shutdown_errors=list(self.shutdown_errors),
                 settings=self.settings,
+                final_remanence_oe=self.final_remanence_oe,
             )
 
     def set_sweep(self, index: int, **changes: object) -> None:
@@ -325,6 +327,15 @@ class MeasurementRunner:
                 run.set_sweep(run.current_sweep, state=SweepState.FAILED)
         finally:
             shutdown_errors = self._safe_shutdown(lab, magnet, settings)
+            if magnet is not None and not shutdown_errors:
+                try:
+                    self._sleep(settings.zero_wait_ms / 1000)
+                    _, final = self._read_remanence(lab, settings)
+                    with run.lock:
+                        run.final_remanence_oe = final
+                except Exception as exc:
+                    logger.exception("final remanence reading failed")
+                    shutdown_errors.append(f"{type(exc).__name__}: {exc}")
             if run.unsaved and run.current_sweep is not None:
                 try:
                     self._save_sweep(run, run.current_sweep, None)
@@ -354,6 +365,21 @@ class MeasurementRunner:
             run.current_sweep = index
             run.unsaved = []
         run.set_sweep(index, state=SweepState.MEASURING)
+
+        # Remanence: the field at 0 V, read with RF off. Later sweeps start
+        # at 0 V after _end_sweep's zero wait; the first one waits here.
+        if index == 0:
+            if not magnet.ramp_to(
+                0.0,
+                settings.ramp_step_v,
+                settings.ramp_wait_ms / 1000,
+                self._sleep,
+                should_abort=run.stop_event.is_set,
+            ):
+                return SweepState.STOPPED
+            self._sleep(settings.zero_wait_ms / 1000)
+        probe, remanence = self._read_remanence(lab, settings)
+        run.set_sweep(index, remanence_oe=remanence, remanence_probe_oe=probe)
 
         lab.rf_source.set_cw_frequency(plan.frequency_ghz * 1e9)
         lab.rf_source.set_power(settings.rf_power_dbm)
@@ -403,6 +429,21 @@ class MeasurementRunner:
             run.set_sweep(index, point_count=count)
         return SweepState.COMPLETE
 
+    @staticmethod
+    def _read_remanence(lab: Lab, settings: RunSettings) -> tuple[float, float]:
+        """Return the probe reading at 0 V and the field at the sample (Oe).
+
+        Raises:
+            RuntimeError: if the gaussmeter cannot be read.
+        """
+        try:
+            raw = lab.field_meter.read_field()
+        except Exception as exc:
+            raise RuntimeError(
+                f"remanence reading failed: {type(exc).__name__}: {exc}"
+            ) from exc
+        return raw, corrected_field_oe(raw, settings.calibration)
+
     def _end_sweep(self, lab: Lab, magnet: AuxOutMagnet, settings: RunSettings) -> None:
         """Turn modulation and RF off and ramp the field to zero (as the VI does)."""
         lab.lockin.set_sine_amplitude(SR830_MIN_SINE_V)
@@ -417,11 +458,12 @@ class MeasurementRunner:
             points = list(run.unsaved)
             run.unsaved = []
             name = run.sweeps[index].file_name
+            remanence = run.sweeps[index].remanence_oe
         changes: dict[str, object] = {}
         if outcome is not None:
             changes["state"] = outcome
         if points:
-            self._store.write(name, points)
+            self._store.write(name, points, remanence)
             changes["saved"] = True
         run.set_sweep(index, **changes)
 

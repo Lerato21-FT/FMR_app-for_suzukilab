@@ -16,7 +16,12 @@ import pytest
 
 from app.instruments.simulated_vna import create_simulated_vna_lab
 from app.models import RunState
-from app.rename_vna_fields import main, plan_renames
+from app.rename_vna_fields import (
+    RENAMED_BACKGROUND_HEADER,
+    RENAMED_TRACE_HEADER,
+    main,
+    plan_renames,
+)
 from app.run_guard import RunGuard
 from app.vna_measurement import VnaRunner
 from app.vna_models import VnaLimits, VnaRunSettings
@@ -50,7 +55,9 @@ def settings(**changes: object) -> VnaRunSettings:
 
 
 def test_headers_name_nominal_probe_and_sample_fields():
-    assert TRACE_HEADER == (
+    assert TRACE_HEADER[:-1] == RENAMED_TRACE_HEADER  # then the remanence
+    assert BACKGROUND_HEADER[:-1] == RENAMED_BACKGROUND_HEADER
+    assert RENAMED_TRACE_HEADER == (
         "Frequency_Hz",
         "Field_Nominal_Oe",
         "Norm_Amp_dB",
@@ -63,7 +70,7 @@ def test_headers_name_nominal_probe_and_sample_fields():
         "Field_Probe_Oe",
         "Field_Sample_Oe",
     )
-    assert BACKGROUND_HEADER == (
+    assert RENAMED_BACKGROUND_HEADER == (
         "Frequency_Hz",
         "Field_Nominal_Oe",
         "Raw_Real",
@@ -153,11 +160,11 @@ def test_apply_renames_and_rewrites_only_the_header(tmp_path):
     trace = folder / f"vna-000-+0600.2Oe-sample+0622.2Oe-{TAGS}.csv"
     background = folder / f"vna-000-background-sample-0003.4Oe-{TAGS}.csv"
     header, _, rest = trace.read_bytes().partition(b"\n")
-    assert header.decode() == ",".join(TRACE_HEADER)
+    assert header.decode() == ",".join(RENAMED_TRACE_HEADER)
     old_trace = old[f"vna-000-+0600.2Oe-meas+0622.2Oe-{TAGS}.csv"]
     assert rest == old_trace.partition(b"\n")[2]
     header, _, rest = background.read_bytes().partition(b"\n")
-    assert header.decode() == ",".join(BACKGROUND_HEADER) + "\r"
+    assert header.decode() == ",".join(RENAMED_BACKGROUND_HEADER) + "\r"
     assert rest == b"1.0,0.0,1e-3,-2e-3,0.0,-0.9,-3.4\r\n"
     assert not any("-meas" in p.name for p in folder.iterdir())
     untouched = "vna_lfo48-000-+0999.7Oe-+5.0dBm-10000Hz-1avg-8001pts.csv"

@@ -87,6 +87,10 @@ class VnaRunSettingsError(ValueError):
         self.errors = errors
 
 
+class _Stopped(Exception):  # noqa: N818 - control flow, not an error
+    """Raised when Stop is pressed before the first measurement."""
+
+
 class _VnaRun:
     """Mutable state of one VNA run, guarded by ``lock``."""
 
@@ -102,6 +106,9 @@ class _VnaRun:
         self.background_file_name = background_relative_path(settings)
         self.background_saved = False
         self.background_sample_field_oe: float | None = None
+        self.remanence_oe: float | None = None
+        self.remanence_probe_oe: float | None = None
+        self.final_remanence_oe: float | None = None
         self.settings_file_name = settings_relative_path(settings)
         self.traces = [
             VnaTraceSummary(
@@ -137,6 +144,9 @@ class _VnaRun:
                 error=self.error,
                 shutdown_errors=list(self.shutdown_errors),
                 settings=self.settings,
+                remanence_oe=self.remanence_oe,
+                remanence_probe_oe=self.remanence_probe_oe,
+                final_remanence_oe=self.final_remanence_oe,
             )
 
     def set_trace(self, index: int, **changes: object) -> None:
@@ -294,6 +304,8 @@ class VnaRunner:
         final_state = RunState.FINISHED
         try:
             magnet = AuxOutMagnet(lab.lockin, lab.magnet_aux_channel)
+            if not self._read_start_remanence(run, lab, magnet):
+                raise _Stopped
             self._save_settings(run, lab)
             lab.vna.configure(settings.sweep)
             lab.vna.set_output(True)
@@ -305,6 +317,8 @@ class VnaRunner:
             self._measure_all(run, lab, magnet, axis)
             if run.stop_event.is_set():
                 final_state = RunState.STOPPED
+        except _Stopped:
+            final_state = RunState.STOPPED
         except Exception as exc:
             logger.exception("VNA run %s failed", run.run_id)
             final_state = RunState.FAILED
@@ -314,6 +328,15 @@ class VnaRunner:
                 run.set_trace(run.current_index, state=SweepState.FAILED)
         finally:
             shutdown_errors = self._safe_shutdown(lab, magnet, settings)
+            if magnet is not None and not shutdown_errors:
+                try:
+                    self._sleep(settings.settle_wait_ms / 1000)
+                    _, final = self._read_remanence(lab, settings)
+                    with run.lock:
+                        run.final_remanence_oe = final
+                except Exception as exc:
+                    logger.exception("final remanence reading failed")
+                    shutdown_errors.append(f"{type(exc).__name__}: {exc}")
             with run.lock:
                 run.shutdown_errors = shutdown_errors
                 if shutdown_errors:
@@ -333,6 +356,36 @@ class VnaRunner:
             should_abort=run.stop_event.is_set,
         )
 
+    def _read_start_remanence(
+        self, run: _VnaRun, lab: VnaLab, magnet: AuxOutMagnet
+    ) -> bool:
+        """Ramp to 0 V, settle and read the remanence (RF is still off).
+
+        Returns False if the run was stopped first.
+        """
+        if not self._ramp(run, magnet, 0.0):
+            return False
+        self._sleep(run.settings.settle_wait_ms / 1000)
+        probe, remanence = self._read_remanence(lab, run.settings)
+        with run.lock:
+            run.remanence_probe_oe = probe
+            run.remanence_oe = remanence
+        return True
+
+    @classmethod
+    def _read_remanence(
+        cls, lab: VnaLab, settings: VnaRunSettings
+    ) -> tuple[float, float]:
+        """Return the probe reading at 0 V and the field at the sample (Oe).
+
+        Raises:
+            RuntimeError: if the gaussmeter cannot be read.
+        """
+        try:
+            return cls._read_field(lab, settings)
+        except RuntimeError as exc:
+            raise RuntimeError(f"remanence reading failed ({exc})") from exc
+
     def _save_settings(self, run: _VnaRun, lab: VnaLab) -> None:
         """Write the run's settings, instrument identities and app version."""
         self._store.write_json(
@@ -346,6 +399,8 @@ class VnaRunner:
                     "lockin": lab.lockin.identify(),
                     "field_meter": lab.field_meter.identify(),
                 },
+                "remanence_oe": run.remanence_oe,
+                "remanence_probe_oe": run.remanence_probe_oe,
                 "settings": run.settings.model_dump(mode="json"),
             },
         )
@@ -417,7 +472,16 @@ class VnaRunner:
             file_name,
             BACKGROUND_HEADER,
             [
-                (hz, field, b.real, b.imag, volts, probe_field_oe, sample_field_oe)
+                (
+                    hz,
+                    field,
+                    b.real,
+                    b.imag,
+                    volts,
+                    probe_field_oe,
+                    sample_field_oe,
+                    run.remanence_oe,
+                )
                 for hz, b in zip(axis, background, strict=True)
             ],
         )
@@ -498,6 +562,7 @@ class VnaRunner:
                     volts,
                     probe_field_oe,
                     sample_field_oe,
+                    run.remanence_oe,
                 )
                 for hz, a, n, r, d in zip(
                     axis, db, normalized, raw, diff_column, strict=True

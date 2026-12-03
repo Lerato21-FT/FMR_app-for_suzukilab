@@ -48,4 +48,6 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 18. **[COMPLETE 2026-12-03; not seen in a browser]** Field names say where the field was measured: the Hall probe is below the sample and the gaussmeter calibration maps its reading to the sample position. VNA columns `Field_Nominal_Oe`, `Field_Probe_Oe`, `Field_Sample_Oe`; names `sample+0741.2Oe`; API `sample_field_oe` / `probe_field_oe`. Lock-in files unchanged. `make rename-vna-fields DIR=... [APPLY=1]` renamed Lerato's 94 files (header row only; data rows checked byte for byte). Whether LabVIEW saved the calibrated or the raw reading is still unconfirmed (the VI's wiring was never read). Tests: `tests/2026-12-03/`.
 
+19. **[COMPLETE in simulation 2026-12-03; not run on hardware or seen in a browser]** Remanence. The magnet keeps 20-40 Oe at 0 V (a real field, so not subtracted). Lock-in runs read it at 0 V with RF off before every frequency's sweep, VNA runs once at the start; both read it again after the final ramp-down. Saved as the field at the sample in a last column on every row (lock-in 4th column; VNA `Remanence_Sample_Oe`, also in the settings JSON) and shown on both pages. Tests: `tests/2026-12-03/test_remanence.py`.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

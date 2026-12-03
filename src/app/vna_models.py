@@ -238,6 +238,18 @@ class VnaRunStatus(StrictModel):
     error: str | None
     shutdown_errors: list[str]
     settings: VnaRunSettings
+    remanence_oe: float | None = Field(
+        default=None,
+        description="Field at the sample with Aux Out at 0 V before the run "
+        "(gaussmeter calibration applied; Oe). Recorded, never subtracted.",
+    )
+    remanence_probe_oe: float | None = Field(
+        default=None, description="The uncorrected Lake Shore reading behind it."
+    )
+    final_remanence_oe: float | None = Field(
+        default=None,
+        description="Field at the sample at 0 V after the final ramp-down (Oe).",
+    )
 
 
 class VnaTrace(StrictModel):

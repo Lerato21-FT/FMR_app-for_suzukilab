@@ -320,6 +320,14 @@ class SweepSummary(StrictModel):
     point_count: int
     file_name: str
     saved: bool
+    remanence_oe: float | None = Field(
+        default=None,
+        description="Field at the sample with Aux Out at 0 V before this sweep "
+        "(gaussmeter calibration applied; Oe). Recorded, never subtracted.",
+    )
+    remanence_probe_oe: float | None = Field(
+        default=None, description="The uncorrected Lake Shore reading behind it."
+    )
 
 
 class RunStatus(StrictModel):
@@ -336,6 +344,10 @@ class RunStatus(StrictModel):
     error: str | None
     shutdown_errors: list[str]
     settings: RunSettings
+    final_remanence_oe: float | None = Field(
+        default=None,
+        description="Field at the sample at 0 V after the final ramp-down (Oe).",
+    )
 
 
 class InstrumentInfo(StrictModel):

@@ -49,6 +49,8 @@ class _State:
     rf_dbm: float = 0.0
     rf_on: bool = False
     magnet_channel: int = 1
+    #: Field the magnet keeps at 0 V; the gaussmeter sees it, tests set it.
+    remanence_oe: float = 0.0
 
     def field_oe(self) -> float:
         return aux_voltage_to_field_oe(
@@ -124,7 +126,7 @@ class SimulatedFieldMeter:
     def read_field(self) -> float:
         """Return the raw reading that the calibration maps to the true field."""
         state = self._state
-        true_field = state.field_oe() + state.rng.gauss(0.0, 0.05)
+        true_field = state.field_oe() + state.remanence_oe + state.rng.gauss(0.0, 0.05)
         return raw_reading_for_field(true_field, state.calibration)
 
 

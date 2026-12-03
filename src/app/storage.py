@@ -1,4 +1,9 @@
-"""Save sweeps as tab-delimited files compatible with the LabVIEW VI output."""
+"""Save sweeps as tab-delimited files compatible with the LabVIEW VI output.
+
+Rows are field (Oe, the calibrated field at the sample), X (V) and phase
+(deg), as the VI saved them, then the remanence: the field at the sample
+with Aux Out at 0 V before the sweep, the same on every row.
+"""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -69,8 +74,15 @@ class SweepStore:
         """Return which of ``names`` already exist."""
         return [name for name in names if self._path(name).exists()]
 
-    def write(self, name: str, points: Sequence[DataPoint]) -> Path:
-        """Write ``points`` as rows of field (Oe), X (V) and phase (deg).
+    def write(
+        self,
+        name: str,
+        points: Sequence[DataPoint],
+        remanence_oe: float | None = None,
+    ) -> Path:
+        """Write rows of field (Oe), X (V), phase (deg) and remanence (Oe).
+
+        A missing remanence is written as ``nan``.
 
         Raises:
             ValueError: if ``name`` resolves outside the directory.
@@ -78,12 +90,13 @@ class SweepStore:
         """
         path = self._path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
+        remanence = "nan" if remanence_oe is None else f"{remanence_oe:.6e}"
         try:
             with path.open("x", encoding="ascii", newline="\n") as handle:
                 for point in points:
                     handle.write(
                         f"{point.field_oe:.6e}\t{point.signal_x_v:.6e}\t"
-                        f"{point.phase_deg:.6e}\n"
+                        f"{point.phase_deg:.6e}\t{remanence}\n"
                     )
         except FileExistsError as exc:
             raise FileExistsConflictError(f"{name} already exists") from exc

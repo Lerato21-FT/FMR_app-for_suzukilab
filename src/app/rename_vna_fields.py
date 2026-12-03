@@ -20,8 +20,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.vna_storage import BACKGROUND_HEADER, TRACE_HEADER
-
 OLD_TRACE_HEADER = (
     "Frequency_Hz",
     "Field_Oe",
@@ -44,7 +42,34 @@ OLD_BACKGROUND_HEADER = (
     "Field_Raw",
     "Field_Meas_Oe",
 )
-NEW_HEADERS = {OLD_TRACE_HEADER: TRACE_HEADER, OLD_BACKGROUND_HEADER: BACKGROUND_HEADER}
+#: The same columns with the 2026-12-03 names. Frozen here: newer files
+#: also have a remanence column, which these old files never measured.
+RENAMED_TRACE_HEADER = (
+    "Frequency_Hz",
+    "Field_Nominal_Oe",
+    "Norm_Amp_dB",
+    "Imag_Part",
+    "Real_Part",
+    "Raw_Real",
+    "Raw_Imag",
+    "Diff_Amp_dB",
+    "Aux_Out_V",
+    "Field_Probe_Oe",
+    "Field_Sample_Oe",
+)
+RENAMED_BACKGROUND_HEADER = (
+    "Frequency_Hz",
+    "Field_Nominal_Oe",
+    "Raw_Real",
+    "Raw_Imag",
+    "Aux_Out_V",
+    "Field_Probe_Oe",
+    "Field_Sample_Oe",
+)
+NEW_HEADERS = {
+    OLD_TRACE_HEADER: RENAMED_TRACE_HEADER,
+    OLD_BACKGROUND_HEADER: RENAMED_BACKGROUND_HEADER,
+}
 
 #: The old name tag, e.g. ``-meas+0622.2Oe-``.
 OLD_TAG = re.compile(r"-meas(?=[+-]\d+\.\dOe-)")

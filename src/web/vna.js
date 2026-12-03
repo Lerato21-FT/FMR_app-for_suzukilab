@@ -16,6 +16,7 @@ const els = {
   start: document.getElementById("start"),
   stop: document.getElementById("stop"),
   runStatus: document.getElementById("run-status"),
+  remanenceReadout: document.getElementById("remanence-readout"),
   runErrors: document.getElementById("run-errors"),
   previewErrors: document.getElementById("preview-errors"),
   previewSummary: document.getElementById("preview-summary"),
@@ -29,6 +30,12 @@ let followLatest = true;
 let drawnKey = null;       // "runId:index:plot" of the trace on screen
 
 // ---------- form <-> JSON --------------------------------------------------
+
+/** "23.1 Oe at the sample (probe 15.7 Oe)", from backend values. */
+function remanenceText(sampleOe, probeOe) {
+  const probe = probeOe === null || probeOe === undefined ? "" : ` (probe ${probeOe.toFixed(1)} Oe)`;
+  return `${sampleOe.toFixed(1)} Oe at the sample${probe}`;
+}
 
 function flatten(obj, prefix = "") {
   const out = {};
@@ -221,6 +228,10 @@ function applyStatus(status) {
     (status.background_saved
       ? ` Latest background: H at sample ${status.background_sample_field_oe.toFixed(1)} Oe.`
       : " Background not yet measured.");
+  els.remanenceReadout.textContent = status.remanence_oe === null
+    ? ""
+    : `Remanence at 0 V before the run: ${remanenceText(status.remanence_oe, status.remanence_probe_oe)}.` +
+      (status.final_remanence_oe === null ? "" : ` After the run: ${status.final_remanence_oe.toFixed(1)} Oe.`);
   const problems = [];
   if (status.error) problems.push(status.error);
   problems.push(...status.shutdown_errors.map((e) => `Shutdown: ${e}`));

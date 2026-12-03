@@ -7,7 +7,9 @@ the real part and the raw complex S-parameter, so nothing measured is lost.
 for the first field). Then come the Aux Out voltage, the Lake Shore reading
 taken before the sweep (``Field_Probe_Oe``: the Hall probe sits below the
 sample) and that reading calibrated to the field at the sample position
-(``Field_Sample_Oe``).
+(``Field_Sample_Oe``). The last column is the run's remanence: the field
+at the sample with Aux Out at 0 V, read once before RF goes on, the same on
+every row (``Remanence_Sample_Oe``; recorded, never subtracted).
 
 Backgrounds have their own files: one per field (``<prefix>-NNN-background-
 ...csv``, the default) or one per run (``<prefix>-background-...csv``).
@@ -37,6 +39,7 @@ TRACE_HEADER = (
     "Aux_Out_V",
     "Field_Probe_Oe",
     "Field_Sample_Oe",
+    "Remanence_Sample_Oe",
 )
 BACKGROUND_HEADER = (
     "Frequency_Hz",
@@ -46,6 +49,7 @@ BACKGROUND_HEADER = (
     "Aux_Out_V",
     "Field_Probe_Oe",
     "Field_Sample_Oe",
+    "Remanence_Sample_Oe",
 )
 
 #: Stands for the sample field in names planned before it is measured.

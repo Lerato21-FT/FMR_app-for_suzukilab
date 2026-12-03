@@ -27,8 +27,11 @@ def test_store_writes_tab_delimited_rows_once(tmp_path):
         signal_x_v=1.5e-6,
         phase_deg=12.0,
     )
-    path = store.write("a.csv", [point])
-    assert path.read_text() == "9.963000e+02\t1.500000e-06\t1.200000e+01\n"
+    path = store.write("a.csv", [point], 23.5)
+    # Field, X, phase, then the remanence (added 2026-12-03).
+    expected = "9.963000e+02\t1.500000e-06\t1.200000e+01\t2.350000e+01\n"
+    assert path.read_text() == expected
+    assert store.write("b.csv", [point]).read_text().endswith("\tnan\n")
     with pytest.raises(FileExistsConflictError):
         store.write("a.csv", [point])
 

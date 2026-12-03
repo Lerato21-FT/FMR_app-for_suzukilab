@@ -19,6 +19,7 @@ const els = {
   stop: document.getElementById("stop"),
   runStatus: document.getElementById("run-status"),
   fieldReadout: document.getElementById("field-readout"),
+  remanenceReadout: document.getElementById("remanence-readout"),
   runErrors: document.getElementById("run-errors"),
   sweepSelect: document.getElementById("sweep-select"),
 };
@@ -30,6 +31,12 @@ let pollTimer = null;
 let followLatest = true;
 
 // ---------- form <-> JSON --------------------------------------------------
+
+/** "23.1 Oe at the sample (probe 15.7 Oe)", from backend values. */
+function remanenceText(sampleOe, probeOe) {
+  const probe = probeOe === null || probeOe === undefined ? "" : ` (probe ${probeOe.toFixed(1)} Oe)`;
+  return `${sampleOe.toFixed(1)} Oe at the sample${probe}`;
+}
 
 function fillForm(settings) {
   const values = flatten(settings);
@@ -290,6 +297,12 @@ function applyStatus(status) {
   const last = points.at(-1);
   els.fieldReadout.textContent = last
     ? `Last point: Aux Out ${last.aux_voltage_v.toFixed(3)} V → expected ${last.expected_field_oe.toFixed(1)} Oe, gaussmeter ${last.field_oe.toFixed(1)} Oe`
+    : "";
+  const read = status.sweeps.filter((s) => s.remanence_oe !== null);
+  const latest = read.at(-1);
+  els.remanenceReadout.textContent = latest
+    ? `Remanence at 0 V before the ${latest.frequency_ghz} GHz sweep: ${remanenceText(latest.remanence_oe, latest.remanence_probe_oe)}.` +
+      (status.final_remanence_oe === null ? "" : ` After the run: ${status.final_remanence_oe.toFixed(1)} Oe.`)
     : "";
 
   const previous = els.sweepSelect.value;

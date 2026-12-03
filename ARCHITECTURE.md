@@ -148,7 +148,16 @@ inverted; gaussmeter 1.544 × raw − 11.956 Oe) is separate from lock-in
 mode's (996.3 Oe/V, inverted) until the lab confirms which magnet and supply
 each setup uses. In lock-in mode each `DataPoint` also carries
 `expected_field_oe` (computed by the backend), and the page shows the last
-point's expected and measured field; lock-in files keep their three columns.
+point's expected and measured field.
+
+Remanence: both modes ramp to 0 V and read the gaussmeter with RF off
+before measuring (lock-in: before every frequency's sweep; VNA: once per
+run) and again after the final ramp-down. The field at the sample is saved
+as a last column on every row (lock-in: 4th column; VNA:
+`Remanence_Sample_Oe`) and in the status (`SweepSummary.remanence_oe`,
+`VnaRunStatus.remanence_oe`, `final_remanence_oe`). It is never subtracted.
+A failed reading before RF fails the run; a failed final reading is a
+shutdown error.
 
 ## Browser
 
