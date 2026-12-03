@@ -1,4 +1,4 @@
-"""`make vna-check` identifies the SR830 and the VNA independently.
+"""`make vna-check` identifies the SR830, Lake Shore 425 and VNA independently.
 
 A failure on one instrument must not hide the result for the other, and the
 check may send only queries: ``*IDN?`` first, then read-only state queries.
@@ -53,11 +53,13 @@ class FakeManager:
 
 
 LOCKIN = "GPIB0::8::INSTR"
+LAKESHORE = "ASRL3::INSTR"
 VNA = "TCPIP0::10.0.0.5::inst0::INSTR"
 CONFIG = AppConfig.from_env(
     {
         "FMR_INSTRUMENTS": "hardware",
         "FMR_SR830_ADDRESS": LOCKIN,
+        "FMR_LAKESHORE_ADDRESS": LAKESHORE,
         "FMR_VNA_ADDRESS": VNA,
     }
 )
@@ -87,6 +89,7 @@ def test_all_ok_sends_only_idn_and_closes_everything() -> None:
     manager = FakeManager(
         replies={
             LOCKIN: "Stanford_Research_Systems,SR830,s/n1,ver1.07\n",
+            LAKESHORE: "LSCI,MODEL425,LSA1234,1.0\r\n",
             VNA: "Rohde-Schwarz,ZNB20-2Port,1,3.45\n",
         },
         broken={},
@@ -94,7 +97,7 @@ def test_all_ok_sends_only_idn_and_closes_everything() -> None:
     code, output = run(manager)
 
     assert code == 0
-    assert "SR830" in output and "ZNB20" in output
+    assert "SR830" in output and "ZNB20" in output and "MODEL425" in output
     for resource in manager.opened.values():
         assert resource.queries[0] == "*IDN?"
         assert all(query.endswith("?") for query in resource.queries)

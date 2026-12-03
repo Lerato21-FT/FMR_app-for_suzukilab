@@ -8,9 +8,12 @@ A run:
    captures and saves one background;
 3. for each field: with ``background_mode="each_field"`` (the default),
    first ramps to the background field and captures and saves a fresh
-   background; then ramps to the field, waits, captures, divides by the
+   background; then ramps to the field, waits, reads the gaussmeter,
+   captures, divides by the
    background, divides that by the previous field's normalized trace (the
-   field difference), and saves the trace;
+   field difference), and saves the trace. Every background is also
+   preceded by one gaussmeter reading; a failed reading fails the run
+   before the sweep, so nothing is saved without its field;
 4. however it ends (finished, stopped or failed), aborts any pending VNA
    operation, turns the output off and checks it, returns the VNA to
    continuous sweeping, and ramps the field to zero.
@@ -48,6 +51,7 @@ from app.vna_processing import (
     field_difference_db,
     field_for_aux_voltage,
     frequency_axis_hz,
+    gaussmeter_field_oe,
     normalize,
     plan_field_steps,
 )
@@ -57,6 +61,7 @@ from app.vna_storage import (
     VnaTraceStore,
     background_relative_path,
     settings_relative_path,
+    trace_relative_path,
 )
 
 __all__ = [
@@ -96,6 +101,7 @@ class _VnaRun:
         self.current_index: int | None = None
         self.background_file_name = background_relative_path(settings)
         self.background_saved = False
+        self.background_measured_field_oe: float | None = None
         self.settings_file_name = settings_relative_path(settings)
         self.traces = [
             VnaTraceSummary(
@@ -125,6 +131,7 @@ class _VnaRun:
                 current_index=self.current_index,
                 background_file_name=self.background_file_name,
                 background_saved=self.background_saved,
+                background_measured_field_oe=self.background_measured_field_oe,
                 settings_file_name=self.settings_file_name,
                 traces=[t.model_copy() for t in self.traces],
                 error=self.error,
@@ -170,7 +177,7 @@ class VnaRunner:
         return self._lab
 
     def identify(self) -> dict[str, str]:
-        """Return identification strings for the SR830 and the VNA.
+        """Return identification strings for the SR830, gaussmeter and VNA.
 
         Raises:
             RunConflictError: if any run is active.
@@ -181,25 +188,30 @@ class VnaRunner:
             if owner is not None:
                 raise RunConflictError(f"instruments are busy with a {owner} run")
             lab = self._get_lab()
-            return {"lockin": lab.lockin.identify(), "vna": lab.vna.identify()}
+            return {
+                "lockin": lab.lockin.identify(),
+                "field_meter": lab.field_meter.identify(),
+                "vna": lab.vna.identify(),
+            }
 
     def start(self, settings: VnaRunSettings) -> VnaRunStatus:
         """Validate ``settings`` and start a run in a background thread.
 
         Raises:
-            VnaRunSettingsError: if a limit is broken or a file name is taken.
+            VnaRunSettingsError: if a limit is broken or the settings file
+                (written first by every run with this prefix and folder)
+                already exists. Trace names hold the measured field, so they
+                are known only when saved; the store never overwrites them.
             RunConflictError: if any run (lock-in or VNA) is active.
         """
         errors = check_vna_limits(settings, self._limits)
         steps, _ = plan_field_steps(settings)
         if not steps:
             errors.append("the field plan is empty")
-        backgrounds = list(dict.fromkeys(s.background_file_name for s in steps))
-        names = [settings_relative_path(settings), *backgrounds]
-        names += [s.file_name for s in steps]
-        if len(set(names)) != len(names):
-            errors.append("two fields give the same file name")
-        errors.extend(f"{name} already exists" for name in self._store.existing(names))
+        errors.extend(
+            f"{name} already exists (choose another prefix or folder)"
+            for name in self._store.existing([settings_relative_path(settings)])
+        )
         if errors:
             raise VnaRunSettingsError(errors)
         with self._lock:
@@ -332,6 +344,7 @@ class VnaRunner:
                 "instruments": {
                     "vna": lab.vna.identify(),
                     "lockin": lab.lockin.identify(),
+                    "field_meter": lab.field_meter.identify(),
                 },
                 "settings": run.settings.model_dump(mode="json"),
             },
@@ -343,12 +356,12 @@ class VnaRunner:
         """Take the backgrounds and one trace per field, until done or stopped."""
         each_field = run.settings.background_mode == "each_field"
         background: list[complex] | None = None
+        background_name = ""
         if not each_field:
-            background = self._measure_background(
-                run, lab, magnet, axis, run.background_file_name
-            )
-            if background is None:
+            measured = self._measure_background(run, lab, magnet, axis, 0)
+            if measured is None:
                 return
+            background, background_name = measured
         previous: list[complex] | None = None
         for step in run.steps:
             if run.stop_event.is_set():
@@ -357,14 +370,14 @@ class VnaRunner:
                 run.current_index = step.index
             run.set_trace(step.index, state=SweepState.MEASURING)
             if each_field:
-                background = self._measure_background(
-                    run, lab, magnet, axis, step.background_file_name
-                )
-                if background is None:
+                measured = self._measure_background(run, lab, magnet, axis, step.index)
+                if measured is None:
                     run.set_trace(step.index, state=SweepState.STOPPED)
                     return
+                background, background_name = measured
             if background is None:  # set above in either mode
                 raise RuntimeError("no background trace to normalize by")
+            run.set_trace(step.index, background_file_name=background_name)
             normalized = self._measure_field(
                 run, lab, magnet, step, axis, background, previous
             )
@@ -377,9 +390,12 @@ class VnaRunner:
         lab: VnaLab,
         magnet: AuxOutMagnet,
         axis: list[float],
-        file_name: str,
-    ) -> list[complex] | None:
-        """Ramp to the background field, capture and save; None if stopped."""
+        index: int,
+    ) -> tuple[list[complex], str] | None:
+        """Ramp to the background field, read the field, capture and save.
+
+        Returns the background and its file name, or None if stopped.
+        """
         settings = run.settings
         volts = aux_voltage_for_field(
             settings.background_field_oe, settings.calibration
@@ -389,23 +405,43 @@ class VnaRunner:
         self._sleep(settings.background_wait_ms / 1000)
         if run.stop_event.is_set():
             return None
+        raw_field, measured = self._read_field(lab, settings)
         background = lab.vna.capture()
         if len(background) != len(axis):
             raise ValueError(
                 f"VNA returned {len(background)} points; expected {len(axis)}"
             )
         field = field_for_aux_voltage(volts, settings.calibration)
+        file_name = background_relative_path(settings, index, measured)
         self._store.write_rows(
             file_name,
             BACKGROUND_HEADER,
             [
-                (hz, field, b.real, b.imag)
+                (hz, field, b.real, b.imag, volts, raw_field, measured)
                 for hz, b in zip(axis, background, strict=True)
             ],
         )
         with run.lock:
+            if not run.background_saved:  # the status names the first one
+                run.background_file_name = file_name
             run.background_saved = True
-        return background
+            run.background_measured_field_oe = measured
+        return background, file_name
+
+    @staticmethod
+    def _read_field(lab: VnaLab, settings: VnaRunSettings) -> tuple[float, float]:
+        """Return the raw gaussmeter reading and the calibrated field (Oe).
+
+        Raises:
+            RuntimeError: if the gaussmeter cannot be read.
+        """
+        try:
+            raw = lab.field_meter.read_field()
+        except Exception as exc:
+            raise RuntimeError(
+                f"gaussmeter reading failed: {type(exc).__name__}: {exc}"
+            ) from exc
+        return raw, gaussmeter_field_oe(raw, settings.calibration)
 
     def _measure_field(
         self,
@@ -429,6 +465,8 @@ class VnaRunner:
         if run.stop_event.is_set():
             run.set_trace(step.index, state=SweepState.STOPPED)
             return None
+        raw_field, measured = self._read_field(lab, run.settings)
+        run.set_trace(step.index, measured_field_oe=measured, raw_field=raw_field)
         raw = lab.vna.capture()
         if len(raw) != len(axis):
             raise ValueError(f"VNA returned {len(raw)} points; expected {len(axis)}")
@@ -438,11 +476,27 @@ class VnaRunner:
             None if previous is None else field_difference_db(normalized, previous)
         )
         diff_column = difference or [math.nan] * len(axis)
+        file_name = trace_relative_path(
+            run.settings, step.index, step.field_oe, measured
+        )
+        volts = step.aux_voltage_v
         self._store.write_rows(
-            step.file_name,
+            file_name,
             TRACE_HEADER,
             [
-                (hz, step.field_oe, a, n.imag, n.real, r.real, r.imag, d)
+                (
+                    hz,
+                    step.field_oe,
+                    a,
+                    n.imag,
+                    n.real,
+                    r.real,
+                    r.imag,
+                    d,
+                    volts,
+                    raw_field,
+                    measured,
+                )
                 for hz, a, n, r, d in zip(
                     axis, db, normalized, raw, diff_column, strict=True
                 )
@@ -463,7 +517,9 @@ class VnaRunner:
         )
         with run.lock:
             run.previews[step.index] = preview
-        run.set_trace(step.index, state=SweepState.COMPLETE, saved=True)
+        run.set_trace(
+            step.index, state=SweepState.COMPLETE, saved=True, file_name=file_name
+        )
         return normalized
 
     def _safe_shutdown(

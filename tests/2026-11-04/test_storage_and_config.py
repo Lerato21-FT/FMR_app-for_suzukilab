@@ -22,6 +22,7 @@ def test_store_writes_tab_delimited_rows_once(tmp_path):
         index=0,
         sweep_index=0,
         aux_voltage_v=-1.0,
+        expected_field_oe=996.3,
         field_oe=996.3,
         signal_x_v=1.5e-6,
         phase_deg=12.0,

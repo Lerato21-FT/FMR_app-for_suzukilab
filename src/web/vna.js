@@ -154,7 +154,7 @@ async function updatePreview() {
     ]);
     els.previewRows.replaceChildren(...preview.steps.map((s) => {
       const tr = document.createElement("tr");
-      tr.append(cell(s.index), cell(s.field_oe.toFixed(1)), cell(s.aux_voltage_v.toFixed(3)), cell("planned"), cell(s.file_name));
+      tr.append(cell(s.index), cell(s.field_oe.toFixed(1)), cell("—"), cell(s.aux_voltage_v.toFixed(3)), cell("planned"), cell(s.file_name));
       return tr;
     }));
   } catch (err) {
@@ -217,8 +217,10 @@ function applyStatus(status) {
   setRunning(running);
   const done = status.traces.filter((t) => t.state === "complete").length;
   els.runStatus.textContent =
-    `Run ${status.state}: ${done} of ${status.traces.length} fields measured` +
-    (status.background_saved ? "" : " (background not yet measured)") + ".";
+    `Run ${status.state}: ${done} of ${status.traces.length} fields measured.` +
+    (status.background_saved
+      ? ` Latest background: gaussmeter ${status.background_measured_field_oe.toFixed(1)} Oe.`
+      : " Background not yet measured.");
   const problems = [];
   if (status.error) problems.push(status.error);
   problems.push(...status.shutdown_errors.map((e) => `Shutdown: ${e}`));
@@ -227,7 +229,8 @@ function applyStatus(status) {
   els.previewRows.replaceChildren(...status.traces.map((t) => {
     const tr = document.createElement("tr");
     if (t.index === status.current_index) tr.className = "current";
-    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
+    const measuredOe = t.measured_field_oe === null ? "—" : t.measured_field_oe.toFixed(1);
+    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(measuredOe), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
     return tr;
   }));
 
@@ -236,7 +239,7 @@ function applyStatus(status) {
   els.traceSelect.replaceChildren(...measured.map((t) => {
     const option = document.createElement("option");
     option.value = String(t.index);
-    option.textContent = `${t.field_oe.toFixed(1)} Oe`;
+    option.textContent = `${t.field_oe.toFixed(1)} Oe (measured ${t.measured_field_oe.toFixed(1)} Oe)`;
     return option;
   }));
   if (measured.length) {

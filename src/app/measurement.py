@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.calibration import (
+    aux_voltage_to_field_oe,
     corrected_field_oe,
     sine_amplitude_for_modulation,
     sweep_voltages,
@@ -389,6 +390,9 @@ class MeasurementRunner:
                     index=len(run.points),
                     sweep_index=index,
                     aux_voltage_v=volts,
+                    expected_field_oe=aux_voltage_to_field_oe(
+                        volts, settings.calibration
+                    ),
                     field_oe=corrected_field_oe(raw, settings.calibration),
                     signal_x_v=x_v,
                     phase_deg=phase_deg,

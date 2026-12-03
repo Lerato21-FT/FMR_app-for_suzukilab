@@ -36,6 +36,15 @@ class VisaSession(VisaResource, Protocol):
     write_termination: str | None
 
 
+class SerialSession(VisaSession, Protocol):
+    """An open PyVISA serial session (the Lake Shore's virtual COM port)."""
+
+    baud_rate: int
+    data_bits: int
+    parity: object
+    stop_bits: object
+
+
 class VisaResourceManager(Protocol):
     """The subset of ``pyvisa.ResourceManager`` the hardware checks use."""
 
@@ -153,9 +162,10 @@ class VectorNetworkAnalyzer(Protocol):
 
 @dataclass
 class VnaLab:
-    """The instruments one VNA run uses: the SR830 (magnet) and the VNA."""
+    """The instruments one VNA run uses: the SR830 (magnet), gaussmeter and VNA."""
 
     lockin: LockIn
     vna: VectorNetworkAnalyzer
+    field_meter: FieldMeter
     magnet_aux_channel: int
     close: Callable[[], None]

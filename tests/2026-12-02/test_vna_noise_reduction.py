@@ -202,9 +202,9 @@ def test_preview_counts_backgrounds_and_averages():
     assert each.estimated_run_seconds == pytest.approx(6 * sweep_s)
     assert once.estimated_run_seconds == pytest.approx(4 * sweep_s)
     assert [s.background_file_name for s in each.steps] == [
-        "vna-000-background--10.0dBm-10000Hz-4avg-801pts.csv",
-        "vna-001-background--10.0dBm-10000Hz-4avg-801pts.csv",
-        "vna-002-background--10.0dBm-10000Hz-4avg-801pts.csv",
+        f"vna-{i:03d}-background-meas?Oe-984OeV-1.544x-11.956Oe-"
+        "-10.0dBm-10000Hz-4avg-801pts.csv"
+        for i in range(3)
     ]
 
 
@@ -232,7 +232,7 @@ def test_saved_difference_cancels_drift_and_keeps_the_moving_dip(tmp_path):
     )
     runner, status = run(sim, tmp_path, chosen)
 
-    assert list(TRACE_HEADER)[-1] == "Diff_Amp_dB"
+    assert "Diff_Amp_dB" in TRACE_HEADER
     first = read_csv(tmp_path / status.traces[0].file_name)
     assert all(math.isnan(float(r["Diff_Amp_dB"])) for r in first)
 

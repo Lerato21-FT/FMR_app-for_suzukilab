@@ -1,7 +1,7 @@
 """Identify the real instruments without changing any output.
 
 Run only through ``make hardware-check`` (lock-in mode: SR830, Lake Shore 425,
-83640B) or ``make vna-check`` (VNA mode: SR830 and VNA). Each opens VISA
+83640B) or ``make vna-check`` (VNA mode: SR830, Lake Shore 425 and VNA). Each opens VISA
 sessions, sends ``*IDN?``, prints the replies and closes the sessions. Neither
 sends a command that changes a field, RF or modulation output.
 """
@@ -12,10 +12,12 @@ from collections.abc import Callable
 from app.config import AppConfig
 from app.instruments.base import VisaResourceManager, VisaSession
 from app.instruments.hardware import (
+    configure_lakeshore_session,
     configure_lockin_session,
     configure_vna_session,
     open_hardware_lab,
 )
+from app.instruments.lakeshore425 import LakeShore425
 from app.instruments.sr830 import SR830
 from app.instruments.vna import RohdeSchwarzVna
 
@@ -45,19 +47,19 @@ def check_vna(
     manager: VisaResourceManager,
     out: Callable[[str], object] = print,
 ) -> int:
-    """Identify the SR830 and the VNA one at a time, as VNA mode opens them.
+    """Identify the SR830, gaussmeter and VNA one at a time, as VNA mode opens them.
 
     Each instrument gets its own session, so a failure on one (for example
     the SR830 being off) is reported without hiding the other's result.
     The sessions use the same settings as :func:`open_hardware_vna_lab`.
 
     Args:
-        config: app configuration; supplies the two VISA addresses.
+        config: app configuration; supplies the three VISA addresses.
         manager: a PyVISA ``ResourceManager`` (or a stand-in for tests).
         out: where each result line is written.
 
     Returns:
-        0 if both instruments answered ``*IDN?``, otherwise 1.
+        0 if every instrument answered ``*IDN?``, otherwise 1.
     """
     out(f"VISA library: {getattr(manager, 'visalib', 'unknown')}")
     checks: list[
@@ -68,6 +70,12 @@ def check_vna(
             config.sr830_address,
             configure_lockin_session,
             lambda resource: SR830(resource).identify(),
+        ),
+        (
+            "Lake Shore 425",
+            config.lakeshore_address,
+            configure_lakeshore_session,
+            lambda resource: LakeShore425(resource).identify(),
         ),
         (
             "VNA",

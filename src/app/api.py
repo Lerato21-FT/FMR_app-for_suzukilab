@@ -253,6 +253,7 @@ def create_app(
         """Instrument mode, addresses and identification strings (VNA mode)."""
         addresses = {
             "lockin": config.sr830_address,
+            "field_meter": config.lakeshore_address,
             "vna": config.vna_address or "(FMR_VNA_ADDRESS not set)",
         }
         try:

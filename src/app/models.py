@@ -301,7 +301,12 @@ class DataPoint(StrictModel):
     index: int
     sweep_index: int
     aux_voltage_v: float
-    field_oe: float
+    expected_field_oe: float = Field(
+        description="Field the Aux Out voltage should give: V x Oe/V (Oe)."
+    )
+    field_oe: float = Field(
+        description="Gaussmeter reading after calibration (scale x raw + offset)."
+    )
     signal_x_v: float
     phase_deg: float
 

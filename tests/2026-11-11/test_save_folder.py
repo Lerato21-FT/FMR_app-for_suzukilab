@@ -65,6 +65,7 @@ def test_store_refuses_paths_that_leave_its_directory(tmp_path):
         index=0,
         sweep_index=0,
         aux_voltage_v=0.0,
+        expected_field_oe=0.0,
         field_oe=1.0,
         signal_x_v=0.0,
         phase_deg=0.0,

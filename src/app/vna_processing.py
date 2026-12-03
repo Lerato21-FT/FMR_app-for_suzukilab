@@ -1,7 +1,8 @@
 """Calculations for VNA-detected FMR.
 
-Field <-> Aux Out conversion, the field plan, background normalization, dB
-amplitude and plot decimation are all scientific or derived results, so they
+Field <-> Aux Out conversion, the gaussmeter calibration, the field plan,
+background normalization, dB amplitude and plot decimation are all
+scientific or derived results, so they
 live in the backend and reach the page only through the API.
 """
 
@@ -37,6 +38,16 @@ def field_for_aux_voltage(voltage_v: float, cal: VnaCalibration) -> float:
     """Return the nominal field (Oe) an Aux Out voltage produces."""
     sign = -1.0 if cal.aux_output_inverted else 1.0
     return sign * voltage_v * cal.field_per_volt_oe
+
+
+def gaussmeter_field_oe(raw_reading: float, cal: VnaCalibration) -> float:
+    """Apply the gaussmeter calibration: ``H = scale * raw + offset`` (Oe)."""
+    return cal.gaussmeter_scale * raw_reading + cal.gaussmeter_offset_oe
+
+
+def gaussmeter_raw_for_field(field_oe: float, cal: VnaCalibration) -> float:
+    """Invert :func:`gaussmeter_field_oe` (used by the simulated gaussmeter)."""
+    return (field_oe - cal.gaussmeter_offset_oe) / cal.gaussmeter_scale
 
 
 def _requested_fields(start: float, stop: float, step: float) -> list[float]:

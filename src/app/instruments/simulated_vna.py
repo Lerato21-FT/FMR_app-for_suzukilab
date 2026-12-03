@@ -1,4 +1,4 @@
-"""Simulated SR830 (magnet) and VNA producing a synthetic FMR transmission dip.
+"""Simulated SR830 (magnet), gaussmeter and VNA giving a synthetic FMR dip.
 
 The VNA's transmission is a cable-like background times ``1 - depth * L(f)``,
 where ``L`` is a complex Lorentzian centred on the in-plane Kittel frequency
@@ -15,7 +15,11 @@ from dataclasses import dataclass, field
 from app.instruments.base import VnaLab
 from app.models import LockInSettings
 from app.vna_models import VnaCalibration, VnaSweepSettings
-from app.vna_processing import field_for_aux_voltage, frequency_axis_hz
+from app.vna_processing import (
+    field_for_aux_voltage,
+    frequency_axis_hz,
+    gaussmeter_raw_for_field,
+)
 
 #: g muB / h for g = 1, in GHz per Oe (CODATA: 1.39962449 MHz/G).
 _GHZ_PER_OE_PER_G = 1.39962449e-3
@@ -53,6 +57,10 @@ class _VnaState:
     ignores_output_off: bool = False
     #: Fractional gain change per capture, like a slowly drifting setup.
     gain_drift_per_capture: float = 0.0
+    #: Field the magnet gives beyond Aux Out x Oe/V, as seen by the gaussmeter.
+    remanence_oe: float = 0.0
+    #: Every gaussmeter reading raises (tests).
+    field_meter_fails: bool = False
     #: Field (Oe) at each capture, in order (tests).
     captured_at_oe: list[float] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
@@ -103,6 +111,31 @@ class SimulatedMagnetLockIn:
     def read_signal(self) -> tuple[float, float]:
         """Return zeros: VNA mode never reads the lock-in signal."""
         return 0.0, 0.0
+
+
+class SimulatedVnaFieldMeter:
+    """Simulated Lake Shore 425 in the VNA magnet, returning raw readings."""
+
+    def __init__(self, state: _VnaState) -> None:
+        """Attach to the shared simulated state."""
+        self._state = state
+
+    def identify(self) -> str:
+        """Return a simulated identification string."""
+        return "Simulated,MODEL425,0,1.0"
+
+    def read_field(self) -> float:
+        """Return the raw reading that the calibration maps to the true field.
+
+        Raises:
+            ConnectionError: when ``field_meter_fails`` is set (tests).
+        """
+        state = self._state
+        state.commands.append("read_field")
+        if state.field_meter_fails:
+            raise ConnectionError("simulated gaussmeter does not answer")
+        true_field = state.field_oe() + state.remanence_oe + state.rng.gauss(0, 0.05)
+        return gaussmeter_raw_for_field(true_field, state.calibration)
 
 
 class SimulatedVna:
@@ -218,6 +251,7 @@ def create_simulated_vna_lab(
     lab = VnaLab(
         lockin=SimulatedMagnetLockIn(state),
         vna=SimulatedVna(state),
+        field_meter=SimulatedVnaFieldMeter(state),
         magnet_aux_channel=magnet_aux_channel,
         close=lambda: None,
     )

@@ -98,21 +98,22 @@ def _settings(**sweep: object) -> VnaRunSettings:
 
 
 def test_trace_names_carry_power_bandwidth_averages_and_points():
-    assert (
-        trace_relative_path(_settings(), 1, 1499.6)
-        == "lerato/vna_LFO48-001-+1499.6Oe-+5.0dBm-1000Hz-16avg-8001pts.csv"
+    assert trace_relative_path(_settings(), 1, 1499.6, 1500.04) == (
+        "lerato/vna_LFO48-001-+1499.6Oe-meas+1500.0Oe-984OeV-1.544x-11.956Oe-"
+        "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
 
 
 def test_background_names_carry_the_same_tag():
+    tags = "meas+0000.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts"
     assert (
-        background_relative_path(_settings(), 3)
-        == "lerato/vna_LFO48-003-background-+5.0dBm-1000Hz-16avg-8001pts.csv"
+        background_relative_path(_settings(), 3, 0.2)
+        == f"lerato/vna_LFO48-003-background-{tags}.csv"
     )
     once = _settings().model_copy(update={"background_mode": "once"})
     assert (
-        background_relative_path(once, 3)
-        == "lerato/vna_LFO48-background-+5.0dBm-1000Hz-16avg-8001pts.csv"
+        background_relative_path(once, 3, 0.2)
+        == f"lerato/vna_LFO48-background-{tags}.csv"
     )
 
 

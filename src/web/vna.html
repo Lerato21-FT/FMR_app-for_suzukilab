@@ -71,10 +71,12 @@
         </div>
       </fieldset>
       <fieldset>
-        <legend>Magnet (SR830 Aux Out → Kepco)</legend>
+        <legend>Magnet (SR830 Aux Out → Kepco) and gaussmeter</legend>
         <div class="grid">
           <label>Field per volt (Oe/V) <input name="calibration.field_per_volt_oe" type="number" step="any" min="0"></label>
           <label class="check"><input name="calibration.aux_output_inverted" type="checkbox"> Invert Aux Out</label>
+          <label>H read scale <input name="calibration.gaussmeter_scale" type="number" step="any" min="0" title="Measured field = scale × Lake Shore reading + offset"></label>
+          <label>H read offset (Oe) <input name="calibration.gaussmeter_offset_oe" type="number" step="any"></label>
           <label>Ramp step (V) <input name="ramp_step_v" type="number" step="any" min="0.001"></label>
           <label>Ramp wait (ms) <input name="ramp_wait_ms" type="number" step="1" min="0" data-type="int"></label>
         </div>
@@ -133,7 +135,7 @@
       <div class="table-wrap">
         <table id="preview-table">
           <thead>
-            <tr><th>#</th><th>H (Oe)</th><th>Aux Out (V)</th><th>State</th><th>File</th></tr>
+            <tr><th>#</th><th title="Aux Out × Oe/V">H expected (Oe)</th><th title="Gaussmeter before the sweep, calibrated">H measured (Oe)</th><th>Aux Out (V)</th><th>State</th><th>File</th></tr>
           </thead>
           <tbody></tbody>
         </table>

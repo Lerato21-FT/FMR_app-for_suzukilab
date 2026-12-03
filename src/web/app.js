@@ -18,6 +18,7 @@ const els = {
   skip: document.getElementById("skip"),
   stop: document.getElementById("stop"),
   runStatus: document.getElementById("run-status"),
+  fieldReadout: document.getElementById("field-readout"),
   runErrors: document.getElementById("run-errors"),
   sweepSelect: document.getElementById("sweep-select"),
 };
@@ -286,6 +287,10 @@ function applyStatus(status) {
     ? `Running: sweep ${current + 1} of ${status.sweeps.length}, ${sweep.frequency_ghz} GHz, ${sweep.point_count} points`
     : `Run ${status.state}.`;
   showList(els.runErrors, [status.error, ...status.shutdown_errors].filter(Boolean));
+  const last = points.at(-1);
+  els.fieldReadout.textContent = last
+    ? `Last point: Aux Out ${last.aux_voltage_v.toFixed(3)} V → expected ${last.expected_field_oe.toFixed(1)} Oe, gaussmeter ${last.field_oe.toFixed(1)} Oe`
+    : "";
 
   const previous = els.sweepSelect.value;
   els.sweepSelect.replaceChildren(...status.sweeps.map((s) => {

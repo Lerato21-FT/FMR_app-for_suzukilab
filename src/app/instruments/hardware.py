@@ -2,7 +2,7 @@
 
 from app.config import AppConfig, ConfigError
 from app.instruments.agilent83640b import Agilent83640B
-from app.instruments.base import Lab, VisaSession, VnaLab
+from app.instruments.base import Lab, SerialSession, VisaSession, VnaLab
 from app.instruments.lakeshore425 import (
     SERIAL_BAUD_RATE,
     SERIAL_DATA_BITS,
@@ -23,7 +23,6 @@ def open_hardware_lab(config: AppConfig) -> Lab:
         pyvisa.Error: if an instrument cannot be opened.
     """
     import pyvisa
-    from pyvisa import constants
 
     manager = pyvisa.ResourceManager()
     opened: list[object] = []
@@ -34,18 +33,9 @@ def open_hardware_lab(config: AppConfig) -> Lab:
         opened.append(rf)
         meter = manager.open_resource(config.lakeshore_address)
         opened.append(meter)
-        for resource in (lockin, rf, meter):
-            resource.timeout = _TIMEOUT_MS
-        lockin.read_termination = "\n"
-        lockin.write_termination = "\n"
-        rf.read_termination = "\n"
-        rf.write_termination = "\n"
-        meter.baud_rate = SERIAL_BAUD_RATE
-        meter.data_bits = SERIAL_DATA_BITS
-        meter.parity = constants.Parity.odd
-        meter.stop_bits = constants.StopBits.one
-        meter.read_termination = "\r\n"
-        meter.write_termination = "\n"
+        configure_lockin_session(lockin)
+        configure_lockin_session(rf)  # same GPIB settings as the SR830
+        configure_lakeshore_session(meter)
     except Exception:
         for resource in opened:
             resource.close()  # type: ignore[attr-defined]
@@ -77,6 +67,19 @@ def configure_lockin_session(resource: VisaSession) -> None:
     resource.write_termination = "\n"
 
 
+def configure_lakeshore_session(resource: SerialSession) -> None:
+    """Set the Lake Shore 425 serial session: 57600 baud, 7 data bits, odd parity."""
+    from pyvisa import constants
+
+    resource.timeout = _TIMEOUT_MS
+    resource.baud_rate = SERIAL_BAUD_RATE
+    resource.data_bits = SERIAL_DATA_BITS
+    resource.parity = constants.Parity.odd
+    resource.stop_bits = constants.StopBits.one
+    resource.read_termination = "\r\n"
+    resource.write_termination = "\n"
+
+
 def configure_vna_session(resource: VisaSession) -> None:
     """Set the VNA session's timeout and line terminations."""
     resource.timeout = _VNA_TIMEOUT_MS
@@ -85,7 +88,7 @@ def configure_vna_session(resource: VisaSession) -> None:
 
 
 def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
-    """Open VISA sessions to the SR830 (magnet) and the VNA.
+    """Open VISA sessions to the SR830 (magnet), the Lake Shore 425 and the VNA.
 
     Raises:
         ConfigError: if ``FMR_VNA_ADDRESS`` is not set.
@@ -100,9 +103,12 @@ def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
     try:
         lockin = manager.open_resource(config.sr830_address)
         opened.append(lockin)
+        meter = manager.open_resource(config.lakeshore_address)
+        opened.append(meter)
         vna = manager.open_resource(config.vna_address)
         opened.append(vna)
         configure_lockin_session(lockin)
+        configure_lakeshore_session(meter)
         configure_vna_session(vna)
     except Exception:
         for resource in opened:
@@ -111,13 +117,14 @@ def open_hardware_vna_lab(config: AppConfig) -> VnaLab:
         raise
 
     def close() -> None:
-        for resource in (lockin, vna):
+        for resource in (lockin, meter, vna):
             resource.close()
         manager.close()
 
     return VnaLab(
         lockin=SR830(lockin),
         vna=RohdeSchwarzVna(vna),
+        field_meter=LakeShore425(meter),
         magnet_aux_channel=config.magnet_aux_channel,
         close=close,
     )

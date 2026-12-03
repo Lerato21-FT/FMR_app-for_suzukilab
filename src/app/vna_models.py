@@ -32,11 +32,12 @@ MAX_TRACE_PREVIEW_POINTS = 4000
 
 
 class VnaCalibration(StrictModel):
-    """Field per Aux Out volt for the magnet used with the VNA.
+    """Field conversions for the magnet and gaussmeter used with the VNA.
 
-    The defaults are the VNA script's values (984 Oe/V, positive volts give a
-    positive field). They differ from the lock-in setup's defaults, so they
-    are kept separately and are editable.
+    The Aux Out defaults are the VNA script's values (984 Oe/V, positive volts
+    give a positive field). They differ from the lock-in setup's defaults, so
+    they are kept separately and are editable. The gaussmeter calibration
+    ``H = scale * raw + offset`` defaults to the lock-in setup's values.
     """
 
     field_per_volt_oe: float = Field(
@@ -45,6 +46,12 @@ class VnaCalibration(StrictModel):
     aux_output_inverted: bool = Field(
         False,
         description="True when a negative Aux Out voltage gives a positive field.",
+    )
+    gaussmeter_scale: float = Field(
+        1.544, gt=0, le=100, description="Gaussmeter reading scale factor."
+    )
+    gaussmeter_offset_oe: float = Field(
+        -11.956, ge=-1e4, le=1e4, description="Gaussmeter reading offset (Oe)."
     )
 
 
@@ -154,7 +161,9 @@ class VnaFieldStep(StrictModel):
     index: int
     field_oe: float = Field(description="Nominal field after 1 mV rounding (Oe).")
     aux_voltage_v: float
-    file_name: str
+    file_name: str = Field(
+        description="Planned name; 'meas?Oe' becomes the measured field when saved."
+    )
     background_file_name: str = Field(
         description="The background this field's trace is divided by."
     )
@@ -193,8 +202,15 @@ class VnaTraceSummary(StrictModel):
     """State of one field's trace within a run."""
 
     index: int
-    field_oe: float
+    field_oe: float = Field(description="Expected field: Aux Out x Oe/V (Oe).")
     aux_voltage_v: float
+    measured_field_oe: float | None = Field(
+        default=None,
+        description="Gaussmeter reading before the sweep, calibrated (Oe).",
+    )
+    raw_field: float | None = Field(
+        default=None, description="The uncorrected gaussmeter reading."
+    )
     state: SweepState
     file_name: str
     background_file_name: str
@@ -211,6 +227,10 @@ class VnaRunStatus(StrictModel):
     current_index: int | None
     background_file_name: str = Field(description="The first background's file.")
     background_saved: bool = Field(description="True once a background is saved.")
+    background_measured_field_oe: float | None = Field(
+        default=None,
+        description="Calibrated gaussmeter reading at the latest background (Oe).",
+    )
     settings_file_name: str
     traces: list[VnaTraceSummary]
     error: str | None
