@@ -219,7 +219,7 @@ def test_lockin_points_carry_the_expected_field_and_files_keep_their_columns(tmp
             aux_voltage_to_field_oe(p.aux_voltage_v, s.calibration)
         )
     lines = (tmp_path / sweep_file_name(s, 10.0)).read_text().splitlines()
-    assert all(len(line.split("\t")) == 4 for line in lines)  # H, X, phase, remanence
+    assert all(len(line.split(",")) == 4 for line in lines)  # H, X, phase, remanence
 
 
 # Pages -------------------------------------------------------------------------

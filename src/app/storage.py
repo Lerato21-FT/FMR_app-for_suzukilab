@@ -1,4 +1,4 @@
-"""Save sweeps as tab-delimited files compatible with the LabVIEW VI output.
+"""Save sweeps as comma-separated files, like the LabVIEW VI's own output.
 
 Rows are field (Oe, the calibrated field at the sample), X (V) and phase
 (deg), as the VI saved them, then the remanence: the field at the sample
@@ -95,8 +95,8 @@ class SweepStore:
             with path.open("x", encoding="ascii", newline="\n") as handle:
                 for point in points:
                     handle.write(
-                        f"{point.field_oe:.6e}\t{point.signal_x_v:.6e}\t"
-                        f"{point.phase_deg:.6e}\t{remanence}\n"
+                        f"{point.field_oe:.6e},{point.signal_x_v:.6e},"
+                        f"{point.phase_deg:.6e},{remanence}\n"
                     )
         except FileExistsError as exc:
             raise FileExistsConflictError(f"{name} already exists") from exc

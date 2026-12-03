@@ -45,7 +45,7 @@ def assert_safe(sim):
 
 
 def read_file(path):
-    rows = [line.split("\t") for line in path.read_text().splitlines()]
+    rows = [line.split(",") for line in path.read_text().splitlines()]
     return [tuple(float(v) for v in row) for row in rows]
 
 

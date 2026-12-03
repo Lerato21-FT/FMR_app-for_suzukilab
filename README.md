@@ -153,15 +153,18 @@ outside the base folder.
 
 - **Name:** the LabVIEW pattern, for example
   `fmr-10000MHz-In-plane-000.0deg-+0dBm2.1OeRMS-.csv`.
-- **Content:** tab-delimited rows of field (Oe), X (V), phase (deg) and
-  remanence (Oe), in `%.6e` format, with no header. The remanence is the
+- **Content:** comma-separated rows of field (Oe, the calibrated field at
+  the sample), X (V), phase (deg) and remanence (Oe), in `%.6e` format,
+  with no header, like the LabVIEW VI's own files. (Files saved before
+  2026-12-03 used tabs and had no remanence column.) The remanence is the
   field at the sample with Aux Out at 0 V, read with RF off just before
   that frequency's sweep (gaussmeter calibration applied), the same on
   every row. It is a real field left in the magnet, so nothing is
   subtracted; the page shows it, and the reading after the final
   ramp-down. A failed reading fails the run before RF goes on.
-- **Compatibility:** the FMR analysis app reads the first two columns and the
-  frequency in the name unchanged.
+- **Compatibility:** the FMR analysis app (EE292-part-1) splits rows on
+  commas and reads the first two columns and the frequency in the name;
+  the extra columns are ignored.
 
 Existing files are never overwritten. If a name is already taken, the run is
 refused before anything is measured, so change the prefix. A sweep that was

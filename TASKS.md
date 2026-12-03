@@ -50,4 +50,6 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 19. **[COMPLETE in simulation 2026-12-03; not run on hardware or seen in a browser]** Remanence. The magnet keeps 20-40 Oe at 0 V (a real field, so not subtracted). Lock-in runs read it at 0 V with RF off before every frequency's sweep, VNA runs once at the start; both read it again after the final ramp-down. Saved as the field at the sample in a last column on every row (lock-in 4th column; VNA `Remanence_Sample_Oe`, also in the settings JSON) and shown on both pages. Tests: `tests/2026-12-03/test_remanence.py`.
 
+20. **[COMPLETE in tests 2026-12-03]** Lock-in files are comma-separated (field, X, phase, remanence), like the LabVIEW VI's files, so the analysis app's comma `csv.reader` reads them. Test: `tests/2026-12-03/test_lockin_commas.py`.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

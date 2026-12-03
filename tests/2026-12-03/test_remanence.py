@@ -88,7 +88,7 @@ def test_lockin_reads_remanence_before_each_sweep_and_saves_a_fourth_column(tmp_
             cal.gaussmeter_scale * sweep.remanence_probe_oe + cal.gaussmeter_offset_oe
         )
         rows = (tmp_path / sweep.file_name).read_text().splitlines()
-        columns = [row.split("\t") for row in rows]
+        columns = [row.split(",") for row in rows]
         assert all(len(c) == 4 for c in columns)
         values = {c[3] for c in columns}
         assert len(values) == 1

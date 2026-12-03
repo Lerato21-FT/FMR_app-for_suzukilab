@@ -16,7 +16,7 @@ def test_file_name_matches_labview_pattern():
     assert "-10500.5MHz-" in sweep_file_name(settings, 10.5005)
 
 
-def test_store_writes_tab_delimited_rows_once(tmp_path):
+def test_store_writes_comma_separated_rows_once(tmp_path):
     store = SweepStore(tmp_path / "new")
     point = DataPoint(
         index=0,
@@ -29,9 +29,9 @@ def test_store_writes_tab_delimited_rows_once(tmp_path):
     )
     path = store.write("a.csv", [point], 23.5)
     # Field, X, phase, then the remanence (added 2026-12-03).
-    expected = "9.963000e+02\t1.500000e-06\t1.200000e+01\t2.350000e+01\n"
+    expected = "9.963000e+02,1.500000e-06,1.200000e+01,2.350000e+01\n"
     assert path.read_text() == expected
-    assert store.write("b.csv", [point]).read_text().endswith("\tnan\n")
+    assert store.write("b.csv", [point]).read_text().endswith(",nan\n")
     with pytest.raises(FileExistsConflictError):
         store.write("a.csv", [point])
 
