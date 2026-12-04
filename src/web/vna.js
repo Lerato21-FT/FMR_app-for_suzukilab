@@ -12,6 +12,7 @@ const els = {
   addressWarning: document.getElementById("address-warning"),
   dataDir: document.getElementById("data-dir"),
   traceSelect: document.getElementById("trace-select"),
+  sParamSelect: document.getElementById("s-param-select"),
   plotSelect: document.getElementById("plot-select"),
   start: document.getElementById("start"),
   stop: document.getElementById("stop"),
@@ -27,7 +28,7 @@ const PLOT_POINTS = 2000;
 let run = null;            // latest VnaRunStatus
 let pollTimer = null;
 let followLatest = true;
-let drawnKey = null;       // "runId:index:plot" of the trace on screen
+let drawnKey = null;       // "runId:index:sParam:plot" of the trace on screen
 
 // ---------- form <-> JSON --------------------------------------------------
 
@@ -54,8 +55,11 @@ function fillForm(settings) {
   const values = flatten(settings);
   for (const input of form.elements) {
     if (!input.name || !(input.name in values)) continue;
-    if (input.type === "checkbox") input.checked = Boolean(values[input.name]);
-    else input.value = values[input.name];
+    const value = values[input.name];
+    // A group of checkboxes sharing a name (data-list) holds a list.
+    if (input.type === "checkbox" && "list" in input.dataset) input.checked = value.includes(input.value);
+    else if (input.type === "checkbox") input.checked = Boolean(value);
+    else input.value = value;
   }
 }
 
@@ -70,6 +74,12 @@ function readForm() {
     const path = input.name.split(".");
     let node = settings;
     for (const key of path.slice(0, -1)) node = node[key] ??= {};
+    if ("list" in input.dataset) {
+      // Checkbox group: the ticked values, in page order (the backend sorts them).
+      node[path.at(-1)] ??= [];
+      if (input.checked) node[path.at(-1)].push(input.value);
+      continue;
+    }
     node[path.at(-1)] = value;
   }
   return settings;
@@ -128,6 +138,13 @@ function cell(text) {
   return td;
 }
 
+/** One line per S-parameter's file. */
+function filesCell(fileNames) {
+  const td = cell(Object.values(fileNames).join("\n"));
+  td.style.whiteSpace = "pre-line";
+  return td;
+}
+
 // ---------- preview --------------------------------------------------------
 
 let previewTimer = null;
@@ -151,8 +168,10 @@ async function updatePreview() {
   try {
     const preview = await api("/api/vna/preview", { method: "POST", body: JSON.stringify(readForm()) });
     showList(els.previewErrors, preview.limit_errors);
+    const sParams = readForm().sweep.s_parameters;
     showSummary([
       ["Fields", String(preview.steps.length)],
+      ["S-parameters", `${sParams.join(", ")}${preview.reverse_sweep ? " (forward + reverse sweep)" : " (forward sweep)"}`],
       ["Background", `${preview.background_field_oe.toFixed(1)} Oe (${preview.background_aux_voltage_v} V)`],
       ["Settings file", preview.settings_file_name],
       ["Frequency step", `${(preview.frequency_step_hz / 1e6).toFixed(4)} MHz`],
@@ -161,7 +180,7 @@ async function updatePreview() {
     ]);
     els.previewRows.replaceChildren(...preview.steps.map((s) => {
       const tr = document.createElement("tr");
-      tr.append(cell(s.index), cell(s.field_oe.toFixed(1)), cell("—"), cell(s.aux_voltage_v.toFixed(3)), cell("planned"), cell(s.file_name));
+      tr.append(cell(s.index), cell(s.field_oe.toFixed(1)), cell("—"), cell(s.aux_voltage_v.toFixed(3)), cell("planned"), filesCell(s.file_names));
       return tr;
     }));
   } catch (err) {
@@ -241,9 +260,19 @@ function applyStatus(status) {
     const tr = document.createElement("tr");
     if (t.index === status.current_index) tr.className = "current";
     const sampleOe = t.sample_field_oe === null ? "—" : t.sample_field_oe.toFixed(1);
-    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(sampleOe), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), cell(t.file_name));
+    tr.append(cell(t.index), cell(t.field_oe.toFixed(1)), cell(sampleOe), cell(t.aux_voltage_v.toFixed(3)), cell(t.state), filesCell(t.file_names));
     return tr;
   }));
+
+  const sParams = status.settings.sweep.s_parameters;
+  const previousSParam = els.sParamSelect.value;
+  els.sParamSelect.replaceChildren(...sParams.map((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    return option;
+  }));
+  els.sParamSelect.value = sParams.includes(previousSParam) ? previousSParam : sParams[0];
 
   const measured = status.traces.filter((t) => t.state === "complete");
   const previous = els.traceSelect.value;
@@ -269,11 +298,13 @@ async function draw() {
   }
   const index = Number(els.traceSelect.value);
   const plot = els.plotSelect.value;
-  const key = `${run.run_id}:${index}:${plot}`;
+  const sParam = els.sParamSelect.value;
+  const key = `${run.run_id}:${index}:${sParam}:${plot}`;
   if (key === drawnKey) return;
   let trace;
   try {
-    trace = await api(`/api/vna/runs/${run.run_id}/traces/${index}?max_points=${PLOT_POINTS}`);
+    const query = new URLSearchParams({ max_points: String(PLOT_POINTS), s_parameter: sParam });
+    trace = await api(`/api/vna/runs/${run.run_id}/traces/${index}?${query}`);
   } catch (err) {
     showList(els.runErrors, describeError(err));
     return;
@@ -297,19 +328,21 @@ async function draw() {
     x: trace.frequency_ghz, y, name, mode: "lines", line: { color: lineColor, width: 1 },
   });
   const config = { responsive: true, displaylogo: false };
-  const title = `${trace.field_oe.toFixed(1)} Oe · ${trace.frequency_ghz.length} of ${trace.total_points} points shown`;
+  const s = trace.s_parameter;
+  const ratio = `${s}/${s}_bg`;
+  const title = `${s} · ${trace.field_oe.toFixed(1)} Oe · ${trace.frequency_ghz.length} of ${trace.total_points} points shown`;
   if (plot === "difference") {
     // Computed by the backend: this field's normalized trace / the previous field's.
     const y = trace.difference_db ?? [];
     const note = trace.difference_db ? "" : " · first field: no previous field to compare";
     Plotly.react("amplitude-plot", [line(y, "|N_i/N_(i-1)|", accent)], layout(`Field difference · ${title}${note}`, "Difference (dB)"), config);
   } else {
-    Plotly.react("amplitude-plot", [line(trace.amplitude_db, "|S/S_bg|", accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
+    Plotly.react("amplitude-plot", [line(trace.amplitude_db, `|${ratio}|`, accent)], layout(`Normalized amplitude · ${title}`, "Amplitude (dB)"), config);
   }
   // Separate plots: the imaginary part moves by ~1e-3 while the real part sits
   // near 1, so on a shared axis the imaginary part looks flat.
-  Plotly.react("imag-plot", [line(trace.imag, "Im(S/S_bg)", accent)], layout("Imaginary part of S/S_bg", "Im(S/S_bg)"), config);
-  Plotly.react("real-plot", [line(trace.real, "Re(S/S_bg)", danger)], layout("Real part of S/S_bg", "Re(S/S_bg)"), config);
+  Plotly.react("imag-plot", [line(trace.imag, `Im(${ratio})`, accent)], layout(`Imaginary part of ${ratio}`, `Im(${ratio})`), config);
+  Plotly.react("real-plot", [line(trace.real, `Re(${ratio})`, danger)], layout(`Real part of ${ratio}`, `Re(${ratio})`), config);
 }
 
 // ---------- instruments ----------------------------------------------------
@@ -341,6 +374,7 @@ async function init() {
   els.identify.addEventListener("click", identify);
   els.traceSelect.addEventListener("change", () => { followLatest = false; draw(); });
   els.plotSelect.addEventListener("change", draw);
+  els.sParamSelect.addEventListener("change", draw);
   updatePreview();
   try {
     const latest = await api("/api/vna/runs/latest");

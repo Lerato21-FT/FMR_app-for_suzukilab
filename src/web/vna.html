@@ -37,6 +37,7 @@
       <div class="quadrant-head">
         <h2 id="q-plots-title">Data</h2>
         <label class="inline">Field <select id="trace-select"></select></label>
+        <label class="inline">S-parameter <select id="s-param-select"></select></label>
         <label class="inline">Show
           <select id="plot-select">
             <option value="normalized">Normalized |S/S_bg|</option>
@@ -63,12 +64,18 @@
           <label>IF bandwidth (Hz) <input name="sweep.if_bandwidth_hz" type="number" step="any" min="1"></label>
           <label>Power (dBm) <input name="sweep.power_dbm" type="number" step="any"></label>
           <label>Averages <input name="sweep.averages" type="number" step="1" min="1" data-type="int" title="Sweeps averaged by the VNA per trace (1 = off). Noise falls as 1/√N."></label>
-          <label>S-parameter
-            <select name="sweep.s_parameter">
-              <option>S21</option><option>S12</option><option>S11</option><option>S22</option>
-            </select>
-          </label>
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>S-parameters (one file each)</legend>
+        <div class="grid">
+          <label class="check" title="Port 1 drives, port 2 receives"><input name="sweep.s_parameters" value="S21" type="checkbox" data-list> S21</label>
+          <label class="check" title="Port 1 drives and receives"><input name="sweep.s_parameters" value="S11" type="checkbox" data-list> S11</label>
+          <label class="check" title="Port 2 drives, port 1 receives (reverse sweep)"><input name="sweep.s_parameters" value="S12" type="checkbox" data-list> S12</label>
+          <label class="check" title="Port 2 drives and receives (reverse sweep)"><input name="sweep.s_parameters" value="S22" type="checkbox" data-list> S22</label>
+        </div>
+        <p class="muted">S21 and S11 come from the same forward sweep at no extra time.
+          S12 or S22 adds a reverse sweep, about doubling the time per field.</p>
       </fieldset>
       <fieldset>
         <legend>Magnet (SR830 Aux Out → Kepco) and gaussmeter</legend>

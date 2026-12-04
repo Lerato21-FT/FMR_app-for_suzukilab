@@ -99,12 +99,12 @@ def test_names_carry_the_measured_field_and_the_calibration():
         save_folder="lerato",
         file_prefix="vna_LFO48",
     )
-    assert trace_relative_path(s, 1, 1499.6, 1503.24) == (
-        "lerato/vna_LFO48-001-+1499.6Oe-sample+1503.2Oe-984OeV-1.544x-11.956Oe-"
+    assert trace_relative_path(s, 1, 1499.6, 1503.24, s_parameter="S21") == (
+        "lerato/vna_LFO48-001-+1499.6Oe-S21-sample+1503.2Oe-984OeV-1.544x-11.956Oe-"
         "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
-    assert background_relative_path(s, 3, -0.31) == (
-        "lerato/vna_LFO48-003-background-sample-0000.3Oe-984OeV-1.544x-11.956Oe-"
+    assert background_relative_path(s, 3, -0.31, s_parameter="S21") == (
+        "lerato/vna_LFO48-003-background-S21-sample-0000.3Oe-984OeV-1.544x-11.956Oe-"
         "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
 

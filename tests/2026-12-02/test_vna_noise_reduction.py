@@ -103,7 +103,8 @@ def test_averaging_sweeps_n_times_per_trigger_and_clears_before_each_capture():
     assert "SENS1:AVER ON" in resource.log
 
     resource.log.clear()
-    resource.replies["CALC1:DATA? SDAT"] = "1,0,1,0"
+    resource.replies["CALC1:DATA:TRAC? 'Trc1', SDAT"] = "1,0,1,0"
+    resource.replies["CALC1:DATA:TRAC? 'Trc2', SDAT"] = "1,0,1,0"
     vna.capture()
     assert resource.log.index("SENS1:AVER:CLE") < resource.log.index("INIT1:IMM; *OPC?")
 
@@ -121,7 +122,8 @@ def test_capture_timeout_grows_with_the_averaged_sweep_time():
     vna = RohdeSchwarzVna(resource)
     # 8001 points at 100 Hz is about 80 s per sweep; 16 sweeps about 21 min.
     vna.configure(VnaSweepSettings(points=8001, if_bandwidth_hz=100, averages=16))
-    resource.replies["CALC1:DATA? SDAT"] = "1,0"
+    resource.replies["CALC1:DATA:TRAC? 'Trc1', SDAT"] = "1,0"
+    resource.replies["CALC1:DATA:TRAC? 'Trc2', SDAT"] = "1,0"
     vna.capture()
     assert resource.timeout >= 16 * 8001 / 100 * 1000
 
@@ -202,7 +204,7 @@ def test_preview_counts_backgrounds_and_averages():
     assert each.estimated_run_seconds == pytest.approx(6 * sweep_s)
     assert once.estimated_run_seconds == pytest.approx(4 * sweep_s)
     assert [s.background_file_name for s in each.steps] == [
-        f"vna-{i:03d}-background-sample?Oe-984OeV-1.544x-11.956Oe-"
+        f"vna-{i:03d}-background-S21-sample?Oe-984OeV-1.544x-11.956Oe-"
         "-10.0dBm-10000Hz-4avg-801pts.csv"
         for i in range(3)
     ]

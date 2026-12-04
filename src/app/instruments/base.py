@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.models import LockInSettings
-from app.vna_models import VnaSweepSettings
+from app.vna_models import SParameter, VnaSweepSettings
 
 
 class VisaResource(Protocol):
@@ -129,14 +129,14 @@ class Lab:
 
 
 class VectorNetworkAnalyzer(Protocol):
-    """VNA measuring one S-parameter over a frequency sweep."""
+    """VNA measuring one or more S-parameters over a frequency sweep."""
 
     def identify(self) -> str:
         """Return the identification string."""
         ...
 
     def configure(self, sweep: VnaSweepSettings) -> None:
-        """Apply the frequency sweep, IF bandwidth, power and S-parameter."""
+        """Apply the frequency sweep, IF bandwidth, power and S-parameters."""
         ...
 
     def set_output(self, enabled: bool) -> None:
@@ -151,8 +151,8 @@ class VectorNetworkAnalyzer(Protocol):
         """Abort a pending operation (such as a sweep that never completes)."""
         ...
 
-    def capture(self) -> list[complex]:
-        """Trigger one sweep, wait for it, and return the complex trace."""
+    def capture(self) -> dict[SParameter, list[complex]]:
+        """Trigger one sweep, wait for it, and return each S-parameter's trace."""
         ...
 
     def stop_sweeping(self) -> None:

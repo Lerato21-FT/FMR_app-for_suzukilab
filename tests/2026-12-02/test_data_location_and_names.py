@@ -98,21 +98,21 @@ def _settings(**sweep: object) -> VnaRunSettings:
 
 
 def test_trace_names_carry_power_bandwidth_averages_and_points():
-    assert trace_relative_path(_settings(), 1, 1499.6, 1500.04) == (
-        "lerato/vna_LFO48-001-+1499.6Oe-sample+1500.0Oe-984OeV-1.544x-11.956Oe-"
+    assert trace_relative_path(_settings(), 1, 1499.6, 1500.04, s_parameter="S21") == (
+        "lerato/vna_LFO48-001-+1499.6Oe-S21-sample+1500.0Oe-984OeV-1.544x-11.956Oe-"
         "+5.0dBm-1000Hz-16avg-8001pts.csv"
     )
 
 
 def test_background_names_carry_the_same_tag():
-    tags = "sample+0000.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts"
+    tags = "S21-sample+0000.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts"
     assert (
-        background_relative_path(_settings(), 3, 0.2)
+        background_relative_path(_settings(), 3, 0.2, s_parameter="S21")
         == f"lerato/vna_LFO48-003-background-{tags}.csv"
     )
     once = _settings().model_copy(update={"background_mode": "once"})
     assert (
-        background_relative_path(once, 3, 0.2)
+        background_relative_path(once, 3, 0.2, s_parameter="S21")
         == f"lerato/vna_LFO48-background-{tags}.csv"
     )
 
@@ -126,7 +126,9 @@ def test_background_names_carry_the_same_tag():
     ],
 )
 def test_numbers_in_names_stay_short_and_readable(ifbw, power, text):
-    name = trace_relative_path(_settings(if_bandwidth_hz=ifbw, power_dbm=power), 0, 0.0)
+    name = trace_relative_path(
+        _settings(if_bandwidth_hz=ifbw, power_dbm=power), 0, 0.0, s_parameter="S21"
+    )
     assert f"-{text}-" in name
     assert "e+" not in name
 

@@ -29,7 +29,7 @@ SWEEP = VnaSweepSettings(
     points=80_000,
     if_bandwidth_hz=10_000,
     power_dbm=5.0,
-    s_parameter="S21",
+    s_parameters=["S21"],  # one S-parameter; was s_parameter="S21" until 2026-12-04
 )
 
 SWEEP_WRITES = [
@@ -54,6 +54,9 @@ def test_configure_reassigns_an_existing_trace_without_turning_rf_on():
     assert resource.writes == [
         *SWEEP_WRITES,
         "CALC1:PAR:MEAS 'Trc1', 'S21'",
+        # Since 2026-12-04 an unused app trace is deleted: Trc2 = S22 would
+        # otherwise add a reverse sweep to every capture.
+        "CALC1:PAR:DEL 'Trc2'",
         "SENS1:AVER:COUN 1",
         "SENS1:AVER OFF",
         "SENS1:SWE:COUN 1",
@@ -94,16 +97,33 @@ def test_output_on_and_off():
 
 
 def test_capture_triggers_one_sweep_and_pairs_real_and_imaginary_values():
-    resource = FakeResource({"CALC1:DATA? SDAT": "1.0,2.0,-0.5,0.25\n"})
+    # Read by trace name since 2026-12-04 (was CALC1:DATA? SDAT, one trace).
+    resource = FakeResource(
+        {
+            "CALC1:PAR:CAT?": "'Trc1,S21'",
+            "CALC1:DATA:TRAC? 'Trc1', SDAT": "1.0,2.0,-0.5,0.25\n",
+        }
+    )
     vna = RohdeSchwarzVna(resource)
-    assert vna.capture() == [1 + 2j, -0.5 + 0.25j]
-    assert resource.queries == ["INIT1:IMM; *OPC?", "CALC1:DATA? SDAT"]
+    vna.configure(SWEEP)
+    resource.queries.clear()
+    assert vna.capture() == {"S21": [1 + 2j, -0.5 + 0.25j]}
+    assert resource.queries == ["INIT1:IMM; *OPC?", "CALC1:DATA:TRAC? 'Trc1', SDAT"]
 
 
 def test_capture_rejects_an_odd_number_of_values():
-    vna = RohdeSchwarzVna(FakeResource({"CALC1:DATA? SDAT": "1.0,2.0,3.0"}))
+    resource = FakeResource(
+        {"CALC1:PAR:CAT?": "'Trc1,S21'", "CALC1:DATA:TRAC? 'Trc1', SDAT": "1.0,2.0,3.0"}
+    )
+    vna = RohdeSchwarzVna(resource)
+    vna.configure(SWEEP)
     with pytest.raises(ValueError, match="pairs"):
         vna.capture()
+
+
+def test_capture_before_configure_is_refused():
+    with pytest.raises(RuntimeError, match="configure"):
+        RohdeSchwarzVna(FakeResource()).capture()
 
 
 def test_stop_sweeping_leaves_continuous_sweeping_off():

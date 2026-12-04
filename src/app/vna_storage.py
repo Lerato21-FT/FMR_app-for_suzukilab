@@ -11,8 +11,13 @@ sample) and that reading calibrated to the field at the sample position
 at the sample with Aux Out at 0 V, read once before RF goes on, the same on
 every row (``Remanence_Sample_Oe``; recorded, never subtracted).
 
-Backgrounds have their own files: one per field (``<prefix>-NNN-background-
-...csv``, the default) or one per run (``<prefix>-background-...csv``).
+Every S-parameter measured has its own files: the S-parameter follows the
+field in the name (``vna-003-+0738.0Oe-S21-...csv``), and all of a field's
+files come from the same trigger and gaussmeter reading.
+
+Backgrounds have their own files: one per field and S-parameter
+(``<prefix>-NNN-background-S21-...csv``, the default) or one per run and
+S-parameter (``<prefix>-background-S21-...csv``).
 ``<prefix>-settings.json`` records the run's settings and instruments.
 
 Trace and background names carry the field at the sample
@@ -25,7 +30,7 @@ import json
 from collections.abc import Mapping, Sequence
 
 from app.storage import FileExistsConflictError, SweepStore
-from app.vna_models import VnaRunSettings
+from app.vna_models import SParameter, VnaRunSettings
 
 TRACE_HEADER = (
     "Frequency_Hz",
@@ -110,36 +115,66 @@ def trace_relative_path(
     index: int,
     field_oe: float,
     sample_oe: float | None = None,
+    *,
+    s_parameter: SParameter,
 ) -> str:
-    """Return one field's file path.
+    """Return one field's file path for one S-parameter.
 
-    For example ``vna-003-+0738.0Oe-sample+0741.2Oe-984OeV-1.544x-11.956Oe-
-    +5.0dBm-1000Hz-16avg-8001pts.csv``: the nominal field, the field at the
-    sample (``sample?Oe`` while ``sample_oe`` is None), the calibration and
-    the sweep settings.
+    For example ``vna-003-+0738.0Oe-S21-sample+0741.2Oe-984OeV-1.544x-
+    11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv``: the nominal field, the
+    S-parameter, the field at the sample (``sample?Oe`` while ``sample_oe``
+    is None), the calibration and the sweep settings.
     """
     return _in_folder(
         settings,
-        f"{settings.file_prefix}-{index:03d}-{field_oe:+07.1f}Oe-"
+        f"{settings.file_prefix}-{index:03d}-{field_oe:+07.1f}Oe-{s_parameter}-"
         f"{_tags(settings, sample_oe)}.csv",
     )
 
 
 def background_relative_path(
-    settings: VnaRunSettings, index: int = 0, sample_oe: float | None = None
+    settings: VnaRunSettings,
+    index: int = 0,
+    sample_oe: float | None = None,
+    *,
+    s_parameter: SParameter,
 ) -> str:
-    """Return the background file for field ``index``.
+    """Return the background file for field ``index`` and one S-parameter.
 
-    With a background per field: ``vna-003-background-<tags>.csv``; with one
-    per run: ``vna-background-<tags>.csv`` for every field, where ``<tags>``
-    are the sample field, :func:`calibration_tag` and :func:`sweep_tag`.
+    With a background per field: ``vna-003-background-S21-<tags>.csv``; with
+    one per run: ``vna-background-S21-<tags>.csv`` for every field, where
+    ``<tags>`` are the sample field, :func:`calibration_tag` and
+    :func:`sweep_tag`.
     """
-    tags = _tags(settings, sample_oe)
+    tags = f"{s_parameter}-{_tags(settings, sample_oe)}"
     if settings.background_mode == "once":
         return _in_folder(settings, f"{settings.file_prefix}-background-{tags}.csv")
     return _in_folder(
         settings, f"{settings.file_prefix}-{index:03d}-background-{tags}.csv"
     )
+
+
+def trace_relative_paths(
+    settings: VnaRunSettings,
+    index: int,
+    field_oe: float,
+    sample_oe: float | None = None,
+) -> dict[SParameter, str]:
+    """Return :func:`trace_relative_path` for every S-parameter in ``settings``."""
+    return {
+        s: trace_relative_path(settings, index, field_oe, sample_oe, s_parameter=s)
+        for s in settings.sweep.s_parameters
+    }
+
+
+def background_relative_paths(
+    settings: VnaRunSettings, index: int = 0, sample_oe: float | None = None
+) -> dict[SParameter, str]:
+    """Return :func:`background_relative_path` for every S-parameter."""
+    return {
+        s: background_relative_path(settings, index, sample_oe, s_parameter=s)
+        for s in settings.sweep.s_parameters
+    }
 
 
 def settings_relative_path(settings: VnaRunSettings) -> str:

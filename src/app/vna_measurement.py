@@ -14,6 +14,11 @@ A run:
    field difference), and saves the trace. Every background is also
    preceded by one gaussmeter reading; a failed reading fails the run
    before the sweep, so nothing is saved without its field;
+
+   Each capture is one trigger that returns every ticked S-parameter
+   (S21/S11 from the forward sweep, S12/S22 from the reverse sweep). Each
+   S-parameter is divided by its own background and compared with its own
+   previous field, and saved in its own file;
 4. however it ends (finished, stopped or failed), aborts any pending VNA
    operation, turns the output off and checks it, turns continuous
    sweeping off (the VNA is left idle), and ramps the field to zero.
@@ -36,6 +41,7 @@ from app.run_guard import RunConflictError, RunGuard
 from app.version import app_version
 from app.vna_models import (
     MAX_TRACE_PREVIEW_POINTS,
+    SParameter,
     VnaFieldStep,
     VnaLimits,
     VnaRunSettings,
@@ -59,9 +65,9 @@ from app.vna_storage import (
     BACKGROUND_HEADER,
     TRACE_HEADER,
     VnaTraceStore,
-    background_relative_path,
+    background_relative_paths,
     settings_relative_path,
-    trace_relative_path,
+    trace_relative_paths,
 )
 
 __all__ = [
@@ -76,6 +82,10 @@ logger = logging.getLogger(__name__)
 #: Mode name used with the shared :class:`RunGuard`.
 VNA_MODE = "VNA"
 _MAX_KEPT_RUNS = 20
+
+#: One complex trace per S-parameter, as :meth:`VectorNetworkAnalyzer.capture`
+#: returns them.
+Traces = dict[SParameter, list[complex]]
 
 
 class VnaRunSettingsError(ValueError):
@@ -103,7 +113,10 @@ class _VnaRun:
         self.started_at = datetime.now(UTC)
         self.finished_at: datetime | None = None
         self.current_index: int | None = None
-        self.background_file_name = background_relative_path(settings)
+        self.background_file_names = background_relative_paths(settings)
+        self.background_file_name = self.background_file_names[
+            settings.sweep.s_parameters[0]
+        ]
         self.background_saved = False
         self.background_sample_field_oe: float | None = None
         self.remanence_oe: float | None = None
@@ -118,11 +131,13 @@ class _VnaRun:
                 state=SweepState.PENDING,
                 file_name=s.file_name,
                 background_file_name=s.background_file_name,
+                file_names=s.file_names,
+                background_file_names=s.background_file_names,
                 saved=False,
             )
             for s in steps
         ]
-        self.previews: dict[int, VnaTrace] = {}
+        self.previews: dict[int, dict[SParameter, VnaTrace]] = {}
         self.error: str | None = None
         self.shutdown_errors: list[str] = []
         self.stop_event = threading.Event()
@@ -137,6 +152,7 @@ class _VnaRun:
                 finished_at=self.finished_at,
                 current_index=self.current_index,
                 background_file_name=self.background_file_name,
+                background_file_names=dict(self.background_file_names),
                 background_saved=self.background_saved,
                 background_sample_field_oe=self.background_sample_field_oe,
                 settings_file_name=self.settings_file_name,
@@ -270,18 +286,28 @@ class VnaRunner:
             run.thread.join(timeout_s)
         return run.snapshot()
 
-    def trace(self, run_id: str, index: int, max_points: int) -> VnaTrace:
+    def trace(
+        self,
+        run_id: str,
+        index: int,
+        max_points: int,
+        s_parameter: SParameter | None = None,
+    ) -> VnaTrace:
         """Return a measured trace, decimated to at most ``max_points``.
 
+        ``s_parameter`` defaults to the run's first S-parameter.
+
         Raises:
-            KeyError: if the run or the trace is unknown or not yet measured.
+            KeyError: if the run or the trace is unknown, not yet measured,
+                or the S-parameter was not measured in this run.
             ValueError: if ``max_points`` is outside 1..MAX_TRACE_PREVIEW_POINTS.
         """
         if not 1 <= max_points <= MAX_TRACE_PREVIEW_POINTS:
             raise ValueError(f"max_points must be 1-{MAX_TRACE_PREVIEW_POINTS}")
         run = self._runs[run_id]
+        wanted = s_parameter or run.settings.sweep.s_parameters[0]
         with run.lock:
-            preview = run.previews[index]
+            preview = run.previews[index][wanted]
         keep = decimation_indices(len(preview.frequency_ghz), max_points)
         difference = preview.difference_db
         return preview.model_copy(
@@ -410,14 +436,14 @@ class VnaRunner:
     ) -> None:
         """Take the backgrounds and one trace per field, until done or stopped."""
         each_field = run.settings.background_mode == "each_field"
-        background: list[complex] | None = None
-        background_name = ""
+        background: Traces | None = None
+        background_names: dict[SParameter, str] = {}
         if not each_field:
             measured = self._measure_background(run, lab, magnet, axis, 0)
             if measured is None:
                 return
-            background, background_name = measured
-        previous: list[complex] | None = None
+            background, background_names = measured
+        previous: Traces | None = None
         for step in run.steps:
             if run.stop_event.is_set():
                 return
@@ -429,10 +455,15 @@ class VnaRunner:
                 if measured is None:
                     run.set_trace(step.index, state=SweepState.STOPPED)
                     return
-                background, background_name = measured
+                background, background_names = measured
             if background is None:  # set above in either mode
                 raise RuntimeError("no background trace to normalize by")
-            run.set_trace(step.index, background_file_name=background_name)
+            first = run.settings.sweep.s_parameters[0]
+            run.set_trace(
+                step.index,
+                background_file_name=background_names[first],
+                background_file_names=dict(background_names),
+            )
             normalized = self._measure_field(
                 run, lab, magnet, step, axis, background, previous
             )
@@ -446,10 +477,11 @@ class VnaRunner:
         magnet: AuxOutMagnet,
         axis: list[float],
         index: int,
-    ) -> tuple[list[complex], str] | None:
+    ) -> tuple[Traces, dict[SParameter, str]] | None:
         """Ramp to the background field, read the field, capture and save.
 
-        Returns the background and its file name, or None if stopped.
+        Returns each S-parameter's background and file name, or None if
+        stopped.
         """
         settings = run.settings
         volts = aux_voltage_for_field(
@@ -461,36 +493,34 @@ class VnaRunner:
         if run.stop_event.is_set():
             return None
         probe_field_oe, sample_field_oe = self._read_field(lab, settings)
-        background = lab.vna.capture()
-        if len(background) != len(axis):
-            raise ValueError(
-                f"VNA returned {len(background)} points; expected {len(axis)}"
-            )
+        backgrounds = _checked_capture(lab.vna, settings, axis)
         field = field_for_aux_voltage(volts, settings.calibration)
-        file_name = background_relative_path(settings, index, sample_field_oe)
-        self._store.write_rows(
-            file_name,
-            BACKGROUND_HEADER,
-            [
-                (
-                    hz,
-                    field,
-                    b.real,
-                    b.imag,
-                    volts,
-                    probe_field_oe,
-                    sample_field_oe,
-                    run.remanence_oe,
-                )
-                for hz, b in zip(axis, background, strict=True)
-            ],
-        )
+        file_names = background_relative_paths(settings, index, sample_field_oe)
+        for s_parameter, background in backgrounds.items():
+            self._store.write_rows(
+                file_names[s_parameter],
+                BACKGROUND_HEADER,
+                [
+                    (
+                        hz,
+                        field,
+                        b.real,
+                        b.imag,
+                        volts,
+                        probe_field_oe,
+                        sample_field_oe,
+                        run.remanence_oe,
+                    )
+                    for hz, b in zip(axis, background, strict=True)
+                ],
+            )
         with run.lock:
             if not run.background_saved:  # the status names the first one
-                run.background_file_name = file_name
+                run.background_file_names = dict(file_names)
+                run.background_file_name = file_names[settings.sweep.s_parameters[0]]
             run.background_saved = True
             run.background_sample_field_oe = sample_field_oe
-        return background, file_name
+        return backgrounds, file_names
 
     @staticmethod
     def _read_field(lab: VnaLab, settings: VnaRunSettings) -> tuple[float, float]:
@@ -514,13 +544,15 @@ class VnaRunner:
         magnet: AuxOutMagnet,
         step: VnaFieldStep,
         axis: list[float],
-        background: list[complex],
-        previous: list[complex] | None,
-    ) -> list[complex] | None:
-        """Measure and save one field; return its normalized trace.
+        background: Traces,
+        previous: Traces | None,
+    ) -> Traces | None:
+        """Measure and save one field; return its normalized traces.
 
-        ``previous`` is the last measured field's normalized trace, for the
-        field difference. Returns None if the run was stopped first.
+        ``previous`` holds the last measured field's normalized traces, for
+        the field difference. Every S-parameter comes from the same capture
+        and is divided by its own background and previous trace. Returns
+        None if the run was stopped first.
         """
         if not self._ramp(run, magnet, step.aux_voltage_v):
             run.set_trace(step.index, state=SweepState.STOPPED)
@@ -533,61 +565,70 @@ class VnaRunner:
         run.set_trace(
             step.index, sample_field_oe=sample_field_oe, probe_field_oe=probe_field_oe
         )
-        raw = lab.vna.capture()
-        if len(raw) != len(axis):
-            raise ValueError(f"VNA returned {len(raw)} points; expected {len(axis)}")
-        normalized = normalize(raw, background)
-        db = amplitude_db(normalized)
-        difference = (
-            None if previous is None else field_difference_db(normalized, previous)
-        )
-        diff_column = difference or [math.nan] * len(axis)
-        file_name = trace_relative_path(
+        raws = _checked_capture(lab.vna, run.settings, axis)
+        file_names = trace_relative_paths(
             run.settings, step.index, step.field_oe, sample_field_oe
         )
-        volts = step.aux_voltage_v
-        self._store.write_rows(
-            file_name,
-            TRACE_HEADER,
-            [
-                (
-                    hz,
-                    step.field_oe,
-                    a,
-                    n.imag,
-                    n.real,
-                    r.real,
-                    r.imag,
-                    d,
-                    volts,
-                    probe_field_oe,
-                    sample_field_oe,
-                    run.remanence_oe,
-                )
-                for hz, a, n, r, d in zip(
-                    axis, db, normalized, raw, diff_column, strict=True
-                )
-            ],
-        )
         keep = decimation_indices(len(axis), MAX_TRACE_PREVIEW_POINTS)
-        preview = VnaTrace(
-            index=step.index,
-            field_oe=step.field_oe,
-            total_points=len(axis),
-            frequency_ghz=[axis[i] / 1e9 for i in keep],
-            amplitude_db=[db[i] for i in keep],
-            real=[normalized[i].real for i in keep],
-            imag=[normalized[i].imag for i in keep],
-            difference_db=(
-                None if difference is None else [difference[i] for i in keep]
-            ),
-        )
+        volts = step.aux_voltage_v
+        normalized_all: Traces = {}
+        previews: dict[SParameter, VnaTrace] = {}
+        for s_parameter, raw in raws.items():
+            normalized = normalize(raw, background[s_parameter])
+            db = amplitude_db(normalized)
+            difference = (
+                None
+                if previous is None
+                else field_difference_db(normalized, previous[s_parameter])
+            )
+            diff_column = difference or [math.nan] * len(axis)
+            self._store.write_rows(
+                file_names[s_parameter],
+                TRACE_HEADER,
+                [
+                    (
+                        hz,
+                        step.field_oe,
+                        a,
+                        n.imag,
+                        n.real,
+                        r.real,
+                        r.imag,
+                        d,
+                        volts,
+                        probe_field_oe,
+                        sample_field_oe,
+                        run.remanence_oe,
+                    )
+                    for hz, a, n, r, d in zip(
+                        axis, db, normalized, raw, diff_column, strict=True
+                    )
+                ],
+            )
+            normalized_all[s_parameter] = normalized
+            previews[s_parameter] = VnaTrace(
+                index=step.index,
+                field_oe=step.field_oe,
+                s_parameter=s_parameter,
+                total_points=len(axis),
+                frequency_ghz=[axis[i] / 1e9 for i in keep],
+                amplitude_db=[db[i] for i in keep],
+                real=[normalized[i].real for i in keep],
+                imag=[normalized[i].imag for i in keep],
+                difference_db=(
+                    None if difference is None else [difference[i] for i in keep]
+                ),
+            )
         with run.lock:
-            run.previews[step.index] = preview
+            run.previews[step.index] = previews
         run.set_trace(
-            step.index, state=SweepState.COMPLETE, saved=True, file_name=file_name
+            step.index,
+            state=SweepState.COMPLETE,
+            saved=True,
+            file_name=file_names[run.settings.sweep.s_parameters[0]],
+            file_names=file_names,
         )
-        return normalized
+        return normalized_all
 
     def _safe_shutdown(
         self, lab: VnaLab, magnet: AuxOutMagnet | None, settings: VnaRunSettings
@@ -631,6 +672,28 @@ class VnaRunner:
                 logger.exception("VNA shutdown step %s failed", label)
                 errors.append(f"{label}: {type(exc).__name__}: {exc}")
         return errors
+
+
+def _checked_capture(
+    vna: VectorNetworkAnalyzer, settings: VnaRunSettings, axis: list[float]
+) -> Traces:
+    """Capture once and check every ticked S-parameter came back, full length.
+
+    Raises:
+        ValueError: if the VNA returned other S-parameters than ticked, or a
+            trace with the wrong number of points.
+    """
+    traces = vna.capture()
+    wanted = settings.sweep.s_parameters
+    if sorted(traces) != sorted(wanted):
+        raise ValueError(f"VNA returned {sorted(traces)}; expected {sorted(wanted)}")
+    for s_parameter, trace in traces.items():
+        if len(trace) != len(axis):
+            raise ValueError(
+                f"VNA returned {len(trace)} points for {s_parameter}; "
+                f"expected {len(axis)}"
+            )
+    return {s: traces[s] for s in wanted}
 
 
 def _confirm_output_off(vna: VectorNetworkAnalyzer) -> None:

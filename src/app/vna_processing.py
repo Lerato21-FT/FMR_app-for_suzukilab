@@ -18,9 +18,9 @@ from app.vna_models import (
     VnaRunSettings,
 )
 from app.vna_storage import (
-    background_relative_path,
+    background_relative_paths,
     settings_relative_path,
-    trace_relative_path,
+    trace_relative_paths,
 )
 
 _EPS = 1e-9
@@ -86,13 +86,18 @@ def plan_field_steps(
             continue
         field = field_for_aux_voltage(volts, cal)
         index = len(steps)
+        file_names = trace_relative_paths(settings, index, field)
+        background_names = background_relative_paths(settings, index)
+        first = settings.sweep.s_parameters[0]
         steps.append(
             VnaFieldStep(
                 index=index,
                 field_oe=field,
                 aux_voltage_v=volts,
-                file_name=trace_relative_path(settings, index, field),
-                background_file_name=background_relative_path(settings, index),
+                file_name=file_names[first],
+                background_file_name=background_names[first],
+                file_names=file_names,
+                background_file_names=background_names,
             )
         )
     errors: list[str] = []
@@ -209,7 +214,9 @@ def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
     errors = check_vna_limits(settings, limits)
     cal = settings.calibration
     sweep = settings.sweep
-    sweep_s = sweep.points / sweep.if_bandwidth_hz * sweep.averages
+    # One trigger gives every ticked S-parameter; S12 or S22 adds the
+    # reverse sweep, so the VNA sweeps twice per average.
+    sweep_s = sweep.points / sweep.if_bandwidth_hz * sweep.averages * sweep.sweep_passes
     background_v = aux_voltage_for_field(settings.background_field_oe, cal)
     if settings.background_mode == "each_field":
         backgrounds = len(steps)
@@ -232,9 +239,10 @@ def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
         steps=steps,
         background_field_oe=field_for_aux_voltage(background_v, cal),
         background_aux_voltage_v=background_v,
-        background_file_name=background_relative_path(settings),
+        background_file_name=background_relative_paths(settings)[sweep.s_parameters[0]],
         settings_file_name=settings_relative_path(settings),
         frequency_step_hz=(sweep.stop_ghz - sweep.start_ghz) * 1e9 / (sweep.points - 1),
+        reverse_sweep=sweep.needs_reverse_sweep,
         estimated_sweep_seconds=sweep_s,
         estimated_run_seconds=run_s,
         limit_errors=errors,

@@ -24,6 +24,13 @@ from app.models import (
 #: reaches a SCPI string.
 SParameter = Literal["S21", "S12", "S11", "S22"]
 
+#: The order S-parameters are measured, saved and listed in: the forward
+#: sweep's (port 1 drives) first, then the reverse sweep's (port 2 drives).
+S_PARAMETER_ORDER: tuple[SParameter, ...] = ("S21", "S11", "S12", "S22")
+
+#: S-parameters that need the reverse sweep, in which port 2 is the source.
+REVERSE_S_PARAMETERS: frozenset[SParameter] = frozenset({"S12", "S22"})
+
 #: When the background sweep is taken: before every field, or once per run.
 BackgroundMode = Literal["each_field", "once"]
 
@@ -56,7 +63,7 @@ class VnaCalibration(StrictModel):
 
 
 class VnaSweepSettings(StrictModel):
-    """Frequency sweep, power and S-parameter applied to the VNA."""
+    """Frequency sweep, power and S-parameters applied to the VNA."""
 
     start_ghz: float = Field(5.5, gt=0, le=67)
     stop_ghz: float = Field(15.0, gt=0, le=67)
@@ -68,7 +75,17 @@ class VnaSweepSettings(StrictModel):
         description="IF bandwidth (Hz); a sweep takes about points / IF bandwidth.",
     )
     power_dbm: float = Field(-10.0, ge=-100, le=30)
-    s_parameter: SParameter = "S21"
+    s_parameters: list[SParameter] = Field(
+        default_factory=lambda: ["S21", "S11"],
+        min_length=1,
+        max_length=4,
+        description=(
+            "S-parameters measured at every field, each saved in its own file. "
+            "S21 and S11 come from one forward sweep (port 1 drives); S12 or "
+            "S22 adds a reverse sweep (port 2 drives), about doubling the "
+            "sweep time. Stored forward first: S21, S11, S12, S22."
+        ),
+    )
     averages: int = Field(
         1,
         ge=1,
@@ -79,12 +96,30 @@ class VnaSweepSettings(StrictModel):
         ),
     )
 
+    @field_validator("s_parameters")
+    @classmethod
+    def _order_s_parameters(cls, value: list[SParameter]) -> list[SParameter]:
+        """Refuse repeats and put the S-parameters in :data:`S_PARAMETER_ORDER`."""
+        if len(set(value)) != len(value):
+            raise ValueError("each S-parameter may be listed only once")
+        return [s for s in S_PARAMETER_ORDER if s in value]
+
     @model_validator(mode="after")
     def _check_range(self) -> Self:
         """Require the stop frequency to be above the start."""
         if self.stop_ghz <= self.start_ghz:
             raise ValueError("stop_ghz must be greater than start_ghz")
         return self
+
+    @property
+    def needs_reverse_sweep(self) -> bool:
+        """True if S12 or S22 is measured, so port 2 must drive as well."""
+        return any(s in REVERSE_S_PARAMETERS for s in self.s_parameters)
+
+    @property
+    def sweep_passes(self) -> int:
+        """Sweeps per trigger and average: 2 with the reverse sweep, else 1."""
+        return 2 if self.needs_reverse_sweep else 1
 
 
 class VnaRunSettings(StrictModel):
@@ -162,10 +197,19 @@ class VnaFieldStep(StrictModel):
     field_oe: float = Field(description="Nominal field after 1 mV rounding (Oe).")
     aux_voltage_v: float
     file_name: str = Field(
-        description="Planned name; 'sample?Oe' becomes the sample field when saved."
+        description="The first S-parameter's planned file (see file_names)."
     )
     background_file_name: str = Field(
-        description="The background this field's trace is divided by."
+        description="The first S-parameter's background file."
+    )
+    file_names: dict[SParameter, str] = Field(
+        description=(
+            "Planned file per S-parameter; 'sample?Oe' becomes the sample "
+            "field when saved."
+        )
+    )
+    background_file_names: dict[SParameter, str] = Field(
+        description="Background file per S-parameter."
     )
 
 
@@ -178,10 +222,14 @@ class VnaPreview(StrictModel):
     background_file_name: str = Field(description="The first background's file.")
     settings_file_name: str
     frequency_step_hz: float
+    reverse_sweep: bool = Field(
+        description="True when S12 or S22 is ticked, so port 2 also drives."
+    )
     estimated_sweep_seconds: float = Field(
         description=(
-            "points / IF bandwidth x averages, for one trace; the VNA adds its "
-            "own overhead."
+            "points / IF bandwidth x averages, doubled for the reverse sweep; "
+            "one trigger, which gives every ticked S-parameter. The VNA adds "
+            "its own overhead."
         )
     )
     estimated_run_seconds: float
@@ -214,8 +262,14 @@ class VnaTraceSummary(StrictModel):
         description="Uncorrected Lake Shore reading; the probe is below the sample.",
     )
     state: SweepState
-    file_name: str
-    background_file_name: str
+    file_name: str = Field(description="The first S-parameter's file.")
+    background_file_name: str = Field(
+        description="The first S-parameter's background file."
+    )
+    file_names: dict[SParameter, str] = Field(description="File per S-parameter.")
+    background_file_names: dict[SParameter, str] = Field(
+        description="Background file per S-parameter."
+    )
     saved: bool
 
 
@@ -227,7 +281,12 @@ class VnaRunStatus(StrictModel):
     started_at: datetime
     finished_at: datetime | None
     current_index: int | None
-    background_file_name: str = Field(description="The first background's file.")
+    background_file_name: str = Field(
+        description="The first background's file, first S-parameter."
+    )
+    background_file_names: dict[SParameter, str] = Field(
+        description="The first background's file per S-parameter."
+    )
     background_saved: bool = Field(description="True once a background is saved.")
     background_sample_field_oe: float | None = Field(
         default=None,
@@ -257,15 +316,19 @@ class VnaTrace(StrictModel):
 
     index: int
     field_oe: float
+    s_parameter: SParameter
     total_points: int = Field(description="Points in the saved file.")
     frequency_ghz: list[float]
-    amplitude_db: list[float] = Field(description="20 log10 |S / S_background|.")
+    amplitude_db: list[float] = Field(
+        description="20 log10 |S / S_background|, with this S-parameter's background."
+    )
     real: list[float]
     imag: list[float]
     difference_db: list[float] | None = Field(
         default=None,
         description=(
             "20 log10 |N_i / N_(i-1)|: this field's normalized trace divided by "
-            "the previous measured field's. None for the first field."
+            "the previous measured field's, same S-parameter. None for the "
+            "first field."
         ),
     )

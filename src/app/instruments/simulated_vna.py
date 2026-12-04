@@ -1,10 +1,14 @@
 """Simulated SR830 (magnet), gaussmeter and VNA giving a synthetic FMR dip.
 
-The VNA's transmission is a cable-like background times ``1 - depth * L(f)``,
-where ``L`` is a complex Lorentzian centred on the in-plane Kittel frequency
-for the present field. Dividing by a background taken at zero field leaves
-``1 - depth`` on resonance. Used by tests, ``make verify`` and
-``FMR_INSTRUMENTS=simulated``; nothing here opens a VISA session.
+The VNA's transmission (S21) is a cable-like background times
+``1 - depth * L(f)``, where ``L`` is a complex Lorentzian centred on the
+in-plane Kittel frequency for the present field. Dividing by a background
+taken at zero field leaves ``1 - depth`` on resonance. Each S-parameter has
+its own, distinguishable response (:data:`_RESPONSES`): the reflections are
+about ten times smaller than the transmissions, and the sample is
+non-reciprocal (the S12 dip is shallower than the S21 dip). Used by tests,
+``make verify`` and ``FMR_INSTRUMENTS=simulated``; nothing here opens a VISA
+session.
 """
 
 import cmath
@@ -14,7 +18,7 @@ from dataclasses import dataclass, field
 
 from app.instruments.base import VnaLab
 from app.models import LockInSettings
-from app.vna_models import VnaCalibration, VnaSweepSettings
+from app.vna_models import SParameter, VnaCalibration, VnaSweepSettings
 from app.vna_processing import (
     field_for_aux_voltage,
     frequency_axis_hz,
@@ -23,6 +27,16 @@ from app.vna_processing import (
 
 #: g muB / h for g = 1, in GHz per Oe (CODATA: 1.39962449 MHz/G).
 _GHZ_PER_OE_PER_G = 1.39962449e-3
+
+#: Per S-parameter: (background scale, extra delay in ns, resonance factor).
+#: The response is ``1 + factor * depth * L``: a dip in transmission (factor
+#: < 0) and a rise in reflection (factor > 0). S12's dip is 80 % of S21's.
+_RESPONSES: dict[SParameter, tuple[float, float, float]] = {
+    "S21": (1.0, 0.0, -1.0),
+    "S12": (1.0, 0.0, -0.8),
+    "S11": (0.1, 1.0, 0.5),
+    "S22": (0.09, 1.2, 0.4),
+}
 
 
 @dataclass
@@ -47,6 +61,8 @@ class _VnaState:
     rf_on: bool = False
     continuous: bool = True
     captures: int = 0
+    #: Captures that also ran the reverse sweep (S12 or S22 ticked).
+    reverse_sweeps: int = 0
     fail_on_capture: int | None = None
     #: Capture number that times out and leaves the VNA busy, as a real ZNB
     #: does when its trigger never fires (tests).
@@ -173,8 +189,8 @@ class SimulatedVna:
         self._state.commands.append("abort")
         self._state.busy = False
 
-    def capture(self) -> list[complex]:
-        """Return background x (1 - depth x Lorentzian) plus a little noise.
+    def capture(self) -> dict[SParameter, list[complex]]:
+        """Return each ticked S-parameter: background x response, plus noise.
 
         Raises:
             RuntimeError: on the capture numbered ``fail_on_capture`` (tests).
@@ -190,6 +206,8 @@ class SimulatedVna:
             state.busy = True
             raise TimeoutError("simulated VISA timeout: the sweep never completed")
         sweep = state.sweep
+        if sweep.needs_reverse_sweep:
+            state.reverse_sweeps += 1
         axis = frequency_axis_hz(
             sweep.start_ghz * 1e9, sweep.stop_ghz * 1e9, sweep.points
         )
@@ -200,21 +218,29 @@ class SimulatedVna:
         gain = 1.0 + state.gain_drift_per_capture * (state.captures - 1)
         # Averaging N sweeps divides the noise amplitude by sqrt(N).
         sigma = sample.noise / math.sqrt(sweep.averages)
-        trace = []
-        for hz in axis:
-            ghz = hz / 1e9
-            # Cable-like background: falling magnitude and a 2 ns delay.
-            background = (
-                gain * (0.5 - 0.01 * ghz) * cmath.exp(-2j * math.pi * ghz * 2.0)
-            )
-            response = 1.0
-            if state.rf_on and f_res > 0:
-                response = 1.0 - sample.depth * width / (width + 1j * (ghz - f_res))
-            noise = complex(state.rng.gauss(0, sigma), state.rng.gauss(0, sigma))
-            if not state.rf_on:
-                background = 0.0
-            trace.append(background * response + noise)
-        return trace
+        traces: dict[SParameter, list[complex]] = {}
+        for s_parameter in sweep.s_parameters:
+            scale, delay_ns, factor = _RESPONSES[s_parameter]
+            trace = []
+            for hz in axis:
+                ghz = hz / 1e9
+                # Cable-like background: falling magnitude and a 2 ns delay.
+                background = (
+                    scale
+                    * gain
+                    * (0.5 - 0.01 * ghz)
+                    * cmath.exp(-2j * math.pi * ghz * (2.0 + delay_ns))
+                )
+                response = 1.0
+                if state.rf_on and f_res > 0:
+                    lorentzian = width / (width + 1j * (ghz - f_res))
+                    response = 1.0 + factor * sample.depth * lorentzian
+                noise = complex(state.rng.gauss(0, sigma), state.rng.gauss(0, sigma))
+                if not state.rf_on:
+                    background = 0.0
+                trace.append(background * response + noise)
+            traces[s_parameter] = trace
+        return traces
 
     def stop_sweeping(self) -> None:
         """Turn continuous sweeping off (ignored while busy, like the ZNB)."""

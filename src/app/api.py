@@ -33,6 +33,7 @@ from app.storage import SweepStore
 from app.vna_measurement import VnaRunner, VnaRunSettingsError
 from app.vna_models import (
     MAX_TRACE_PREVIEW_POINTS,
+    SParameter,
     VnaDefaults,
     VnaPreview,
     VnaRunSettings,
@@ -320,13 +321,18 @@ def create_app(
         run_id: str,
         index: Annotated[int, PathParam(ge=0, le=100_000)],
         max_points: Annotated[int, Query(ge=1, le=MAX_TRACE_PREVIEW_POINTS)] = 2000,
+        s_parameter: SParameter | None = None,
     ) -> VnaTrace:
-        """One measured trace, decimated by the backend for plotting."""
+        """One measured trace of one S-parameter, decimated for plotting.
+
+        ``s_parameter`` defaults to the run's first S-parameter.
+        """
         try:
-            return vna_runner.trace(run_id, index, max_points)
+            return vna_runner.trace(run_id, index, max_points, s_parameter)
         except KeyError as exc:
             raise HTTPException(
-                status.HTTP_404_NOT_FOUND, "unknown run or trace not measured yet"
+                status.HTTP_404_NOT_FOUND,
+                "unknown run, trace not measured yet, or S-parameter not measured",
             ) from exc
 
     app.mount(
