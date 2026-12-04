@@ -54,4 +54,6 @@ Tasks are specified here. When done with a task, label it as complete. Execute t
 
 21. **[COMPLETE in simulation 2026-12-03; not run on hardware]** The VNA is idle between runs: the shutdown turns continuous sweeping off (`INIT1:CONT OFF`) after RF is confirmed off, instead of `INIT1:CONT ON`. The trigger source stays free run (set at the start of every run). Test: `tests/2026-12-03/test_vna_idle_after_run.py`.
 
+22. **[COMPLETE in simulation 2026-12-04; not run on hardware or seen in a browser]** Several S-parameters per VNA run. Checkboxes for S21, S11, S12 and S22 (default S21 + S11); one trigger per sweep gives them all, S12/S22 add the reverse sweep (about twice the time per field, shown in the preview). Each S-parameter is normalized by its own background, has its own field difference, and is saved in its own file, named with the S-parameter after the field (`vna-003-+0738.0Oe-S21-...`, `vna-003-background-S21-...`). The app owns VNA traces `Trc1`-`Trc4` and deletes its unused ones. `make vna-check` on 2026-12-04 found `'Trc2,S21,Trc1,S21'` (no reverse sweep). Tests: `tests/2026-12-04/`. See `notes/2026-12-04.md`.
+
 7. **[QUEUED]** Documentation. Rewrite ARCHITECTURE.md and the README for the acquisition app, and add `docs/labview-fmr-setup.md`.

@@ -16,7 +16,7 @@ the lock-in signal:
 
 It also has a second mode, **VNA FMR** (`vna.html`, see
 [VNA measurements](#vna-measurements)). At each fixed field, a Rohde & Schwarz
-VNA sweeps the frequency and measures S21. The two modes share the magnet,
+VNA sweeps the frequency and measures any of S21, S11, S12 and S22. The two modes share the magnet,
 so only one run of either kind can be active at a time. Switch between them
 with the **Lock-in FMR / VNA FMR** buttons at the top of the page.
 
@@ -229,8 +229,8 @@ still works.
 1. The run's settings, the instruments' identities and the app version are
    saved to `<prefix>-settings.json`.
 2. The VNA is configured: start and stop frequency, points, IF bandwidth,
-   power, averages, S-parameter, free-run trigger, single-sweep mode. Then
-   its output is turned on.
+   power, averages, one trace per ticked S-parameter, free-run trigger,
+   single-sweep mode. Then its output is turned on.
 3. For each field from start to stop:
    - **Background "before every field"** (the default): the magnet ramps to
      the background field (default 0 Oe), the app waits, and a fresh
@@ -251,6 +251,18 @@ still works.
    on the front panel to sweep by hand. Each run sets the trigger source to
    free run and switches continuous sweeping off itself, so a VNA left on
    Manual trigger or in continuous mode does not affect the next run.
+
+**S-parameters.** Tick any of S21, S11, S12 and S22; each one is saved in its
+own file. All of a field's files come from the same trigger, at the same
+field and gaussmeter reading. S21 and S11 come from one forward sweep (port 1
+drives), so the pair costs no extra time. S12 or S22 needs the reverse sweep
+(port 2 drives), which about doubles the time per field; the preview shows
+it. Each S-parameter is divided by its own background and compared with its
+own previous field. The app uses the VNA traces `Trc1`-`Trc4` for the ticked
+S-parameters and deletes its unused ones, so a leftover S12 or S22 trace
+cannot slow the sweep; traces with other names are left alone (an S12/S22
+trace you add yourself still makes the VNA run the reverse sweep). The plot
+header picks which S-parameter to show.
 
 **Seeing a weak signal.** Noise falls as √(IF bandwidth) and as 1/√(averages);
 both make a trace take longer (about points ÷ IF bandwidth × averages). More
@@ -286,13 +298,16 @@ refused if its `<prefix>-settings.json` already exists:
   averages, background mode, calibration, ...), the VNA and SR830 `*IDN?`
   strings (VNA, SR830, Lake Shore), the start time and the app's git branch
   and commit.
-- Backgrounds: `<prefix>-<index>-background-<tags>.csv`, one per field (e.g.
-  `vna-003-background-sample+0000.4Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`),
-  or `<prefix>-background-<tags>.csv` once per run.
+- Backgrounds: `<prefix>-<index>-background-<S>-<tags>.csv`, one per field
+  and S-parameter (e.g.
+  `vna-003-background-S21-sample+0000.4Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`),
+  or `<prefix>-background-<S>-<tags>.csv` once per run.
   Columns: `Frequency_Hz, Field_Nominal_Oe, Raw_Real, Raw_Imag, Aux_Out_V,
   Field_Probe_Oe, Field_Sample_Oe, Remanence_Sample_Oe`.
-- `<prefix>-<index>-<nominal field>Oe-<tags>.csv`, one per field (e.g.
-  `vna-003-+0738.0Oe-sample+0741.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`):
+- `<prefix>-<index>-<nominal field>Oe-<S>-<tags>.csv`, one per field and
+  S-parameter (e.g.
+  `vna-003-+0738.0Oe-S21-sample+0741.2Oe-984OeV-1.544x-11.956Oe-+5.0dBm-1000Hz-16avg-8001pts.csv`
+  and `vna-003-+0738.0Oe-S11-...` next to it):
   `Frequency_Hz, Field_Nominal_Oe, Norm_Amp_dB, Imag_Part, Real_Part,
   Raw_Real, Raw_Imag, Diff_Amp_dB, Aux_Out_V, Field_Probe_Oe,
   Field_Sample_Oe, Remanence_Sample_Oe`. `Field_Nominal_Oe` is Aux Out ×
