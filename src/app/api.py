@@ -3,9 +3,10 @@
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import FastAPI, HTTPException, Query, status
 from fastapi import Path as PathParam
@@ -47,6 +48,9 @@ from app.vna_models import (
 from app.vna_processing import preview_vna_run
 from app.vna_storage import VnaTraceStore
 
+if TYPE_CHECKING:  # the VISA layer is imported only in hardware mode
+    from app.instruments.hardware import HardwareSessions
+
 logger = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -74,24 +78,32 @@ class RevalidatedStaticFiles(StaticFiles):
         return response
 
 
-def default_lab_factory(config: AppConfig) -> Callable[[], Lab]:
-    """Return a factory for the lab selected by ``config.instrument_mode``."""
+def default_lab_factory(
+    config: AppConfig, sessions: HardwareSessions | None = None
+) -> Callable[[], Lab]:
+    """Return a factory for the lab selected by ``config.instrument_mode``.
+
+    In hardware mode every set opens its instruments through ``sessions``, the
+    app's one connection per instrument.
+    """
     if config.instrument_mode == "hardware":
         # Deferred import: simulated mode never loads the VISA layer.
         from app.instruments.hardware import open_hardware_lab
 
-        return lambda: open_hardware_lab(config)
+        return lambda: open_hardware_lab(config, sessions)
     return lambda: (
         create_simulated_lab(magnet_aux_channel=config.magnet_aux_channel).lab
     )
 
 
-def default_vna_lab_factory(config: AppConfig) -> Callable[[], VnaLab]:
+def default_vna_lab_factory(
+    config: AppConfig, sessions: HardwareSessions | None = None
+) -> Callable[[], VnaLab]:
     """Return a factory for the VNA lab selected by ``config.instrument_mode``."""
     if config.instrument_mode == "hardware":
         from app.instruments.hardware import open_hardware_vna_lab
 
-        return lambda: open_hardware_vna_lab(config)
+        return lambda: open_hardware_vna_lab(config, sessions)
     return lambda: (
         create_simulated_vna_lab(magnet_aux_channel=config.magnet_aux_channel).lab
     )
@@ -105,12 +117,14 @@ def _confirmation_needed(exc: NonlinearConfirmationError) -> HTTPException:
     )
 
 
-def default_field_lab_factory(config: AppConfig) -> Callable[[], FieldLab]:
+def default_field_lab_factory(
+    config: AppConfig, sessions: HardwareSessions | None = None
+) -> Callable[[], FieldLab]:
     """Return a factory for the calibration's SR830 + gaussmeter set."""
     if config.instrument_mode == "hardware":
         from app.instruments.hardware import open_hardware_field_lab
 
-        return lambda: open_hardware_field_lab(config)
+        return lambda: open_hardware_field_lab(config, sessions)
     return lambda: simulated_field_lab(
         create_simulated_lab(magnet_aux_channel=config.magnet_aux_channel)
     )
@@ -130,19 +144,37 @@ def create_app(
     sleep: Callable[[float], None] = time.sleep,
     vna_lab_factory: Callable[[], VnaLab] | None = None,
     calibration_lab_factory: Callable[[], FieldLab] | None = None,
+    hardware_sessions: HardwareSessions | None = None,
 ) -> FastAPI:
-    """Build the FastAPI app (tests inject a config, labs and fast sleep)."""
+    """Build the FastAPI app (tests inject a config, labs and fast sleep).
+
+    In hardware mode one :class:`HardwareSessions` pool (``hardware_sessions``
+    or a new one) opens each instrument once for every instrument set, and
+    is closed when the app shuts down.
+    """
     config = config or AppConfig.from_env()
+    sessions = hardware_sessions
+    if sessions is None and config.instrument_mode == "hardware":
+        from app.instruments.hardware import HardwareSessions
+
+        sessions = HardwareSessions()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if sessions is not None:
+            sessions.close()
+
     guard = RunGuard()  # one run at a time: lock-in, VNA or field calibration
     runner = MeasurementRunner(
-        lab_factory=lab_factory or default_lab_factory(config),
+        lab_factory=lab_factory or default_lab_factory(config, sessions),
         store=SweepStore(config.data_dir),
         limits=config.limits,
         sleep=sleep,
         guard=guard,
     )
     vna_runner = VnaRunner(
-        lab_factory=vna_lab_factory or default_vna_lab_factory(config),
+        lab_factory=vna_lab_factory or default_vna_lab_factory(config, sessions),
         store=VnaTraceStore(config.data_dir),  # same base folder as lock-in
         limits=config.vna_limits,
         guard=guard,
@@ -153,9 +185,11 @@ def create_app(
         description="Runs field-swept lock-in FMR and frequency-swept VNA FMR "
         "measurements.",
         version="0.2.0",
+        lifespan=lifespan,
     )
     calibration_runner = CalibrationRunner(
-        lab_factory=calibration_lab_factory or default_field_lab_factory(config),
+        lab_factory=calibration_lab_factory
+        or default_field_lab_factory(config, sessions),
         store=CalibrationStore(config.data_dir),  # <data>/calibrations/
         limits=config.limits,
         guard=guard,
