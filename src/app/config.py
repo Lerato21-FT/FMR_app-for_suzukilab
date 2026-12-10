@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from app.models import Limits
+from app.models import Limits, MagnetConfig, SupplyConfig
 from app.vna_models import VnaLimits
 
 #: Repository root: ``src/app/config.py`` -> two levels up from ``src``.
@@ -18,6 +18,14 @@ InstrumentMode = Literal["simulated", "hardware"]
 #: Where the separate FMR analysis app is served (its `make up`).
 DEFAULT_ANALYSIS_URL = "http://127.0.0.1:8765"
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+#: Settings that were replaced; refused so an old limit is never silently ignored.
+_REMOVED_SETTINGS = {
+    "FMR_MAX_FIELD_OE": "set FMR_SINGLE_SUPPLY_MAX_FIELD_OE and "
+    "FMR_DOUBLE_SUPPLY_MAX_FIELD_OE instead (see .env.example)",
+    "FMR_VNA_MAX_AUX_VOLTAGE_V": "VNA runs use FMR_MAX_AUX_VOLTAGE_V "
+    "(see .env.example)",
+}
 
 
 class ConfigError(ValueError):
@@ -58,17 +66,31 @@ class AppConfig:
         channel = _int(env, "FMR_MAGNET_AUX_CHANNEL", 1)
         if channel not in (1, 2, 3, 4):
             raise ConfigError("FMR_MAGNET_AUX_CHANNEL must be 1, 2, 3 or 4")
+        for old, new in _REMOVED_SETTINGS.items():
+            if old in env:
+                raise ConfigError(f"{old} is no longer used; {new}")
         try:
+            magnet = MagnetConfig(
+                single=SupplyConfig(
+                    field_per_volt_oe=_float(env, "FMR_SINGLE_SUPPLY_OE_PER_V", 996.3),
+                    max_field_oe=_float(env, "FMR_SINGLE_SUPPLY_MAX_FIELD_OE", 9741),
+                ),
+                double=SupplyConfig(
+                    field_per_volt_oe=_float(env, "FMR_DOUBLE_SUPPLY_OE_PER_V", 1984.4),
+                    max_field_oe=_float(env, "FMR_DOUBLE_SUPPLY_MAX_FIELD_OE", 15905),
+                ),
+                linear_field_limit_oe=_float(env, "FMR_LINEAR_FIELD_LIMIT_OE", 5000),
+            )
             limits = Limits(
-                max_aux_voltage_v=_float(env, "FMR_MAX_AUX_VOLTAGE_V", 5.0),
-                max_field_oe=_float(env, "FMR_MAX_FIELD_OE", 10_000),
+                max_aux_voltage_v=_float(env, "FMR_MAX_AUX_VOLTAGE_V", 10.0),
+                magnet=magnet,
                 max_rf_power_dbm=_float(env, "FMR_MAX_RF_POWER_DBM", 20),
                 max_ramp_step_v=_float(env, "FMR_MAX_RAMP_STEP_V", 0.1),
                 max_points_per_sweep=_int(env, "FMR_MAX_POINTS_PER_SWEEP", 20_000),
             )
             vna_limits = VnaLimits(
-                max_aux_voltage_v=_float(env, "FMR_VNA_MAX_AUX_VOLTAGE_V", 2.5),
-                max_field_oe=limits.max_field_oe,
+                max_aux_voltage_v=limits.max_aux_voltage_v,
+                magnet=magnet,
                 max_ramp_step_v=limits.max_ramp_step_v,
                 max_power_dbm=_float(env, "FMR_VNA_MAX_POWER_DBM", 5.0),
                 max_points=_int(env, "FMR_VNA_MAX_POINTS", 80_000),

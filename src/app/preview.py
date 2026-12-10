@@ -6,15 +6,20 @@ from app.calibration import (
     ramp_voltages,
     sine_amplitude_for_modulation,
 )
-from app.measurement import check_limits
+from app.magnet import resolve_supply
+from app.measurement import check_limits, field_warnings
 from app.models import Limits, Preview, RunSettings
 from app.sr830_tables import min_step_wait_ms
 from app.sweep_plan import aux_step_v, plan_sweeps
 
 
 def preview_run(settings: RunSettings, limits: Limits) -> Preview:
-    """Compute what a run with these settings would do, without running it."""
-    s = settings
+    """Compute what a run with these settings would do, without running it.
+
+    Raises:
+        SupplyResolutionError: if the conversion disagrees with ``.env``.
+    """
+    s = resolve_supply(settings, limits.magnet)
     cal = s.calibration
     plans, _ = plan_sweeps(s)  # check_limits reports the plan errors too
     sine_v = sine_amplitude_for_modulation(s.modulation_field_oe_rms, cal)
@@ -37,4 +42,5 @@ def preview_run(settings: RunSettings, limits: Limits) -> Preview:
         estimated_run_seconds=total_ms / 1000,
         min_step_wait_ms=min_step_wait_ms(s.lockin.time_constant_index),
         limit_errors=check_limits(s, limits),
+        warnings=field_warnings(s, limits),
     )

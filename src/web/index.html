@@ -65,7 +65,13 @@
         <fieldset>
           <legend>H conversion and read-back</legend>
           <div class="grid">
-            <label>H conversion (Oe/V) <input name="calibration.field_per_volt_oe" type="number" step="any"></label>
+            <label>Magnet supply <select name="calibration.magnet_supply">
+                <option value="single">Single Kepco supply</option>
+                <option value="double">Double Kepco supply</option>
+              </select>
+              <small id="supply-limit" class="muted"></small></label>
+            <label>H conversion (Oe/V) <input name="calibration.field_per_volt_oe" type="number" step="any" readonly
+              title="Set in .env for the chosen supply"></label>
             <label>H read scale <input name="calibration.gaussmeter_scale" type="number" step="any"></label>
             <label>H read offset (Oe) <input name="calibration.gaussmeter_offset_oe" type="number" step="any"></label>
             <label class="check"><input name="calibration.aux_output_inverted" type="checkbox"> Invert Vaux output</label>
@@ -161,6 +167,7 @@
       <p id="field-readout" class="muted" title="Expected: Aux Out × Oe/V. Gaussmeter: scale × reading + offset."></p>
       <ul id="run-errors" class="errors"></ul>
       <ul id="preview-errors" class="errors"></ul>
+      <ul id="preview-warnings" class="warnings"></ul>
       <dl id="preview-summary" class="summary"></dl>
       <div class="table-wrap">
         <table id="preview-table">

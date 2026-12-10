@@ -154,7 +154,7 @@ def test_skip_moves_to_next_frequency(tmp_path):
 def test_limits_are_checked_before_anything_is_sent(tmp_path):
     runner, sim = make_runner(tmp_path)
     with pytest.raises(RunSettingsError) as info:
-        runner.start(fast_settings(field_range_oe=8000.0, rf_power_dbm=24))
+        runner.start(fast_settings(field_range_oe=22000.0, rf_power_dbm=24))
     messages = " ".join(info.value.errors)
     assert "V limit" in messages and "RF power" in messages
     assert runner.latest_run_id() is None

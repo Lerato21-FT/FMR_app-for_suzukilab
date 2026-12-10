@@ -18,9 +18,12 @@ from app.vna_processing import (
     plan_field_steps,
 )
 
+#: The old VNA script's conversion: 984 Oe/V, positive volts, positive field.
+SCRIPT_CAL = {"field_per_volt_oe": 984.0, "aux_output_inverted": False}
+
 
 def test_aux_voltage_uses_984_oe_per_volt_and_1_mv_steps():
-    cal = VnaCalibration()  # 984 Oe/V, not inverted (the VNA script's values)
+    cal = VnaCalibration(**SCRIPT_CAL)
     assert aux_voltage_for_field(688.8, cal) == 0.7
     assert aux_voltage_for_field(1000.0, cal) == 1.016  # 1000/984 = 1.01626
     assert field_for_aux_voltage(0.7, cal) == pytest.approx(688.8)
@@ -34,7 +37,10 @@ def test_inverted_aux_output_flips_the_sign():
 
 def test_field_plan_includes_both_ends_and_reports_nominal_fields():
     settings = VnaRunSettings(
-        field_start_oe=700.0, field_stop_oe=800.0, field_step_oe=40.0
+        field_start_oe=700.0,
+        field_stop_oe=800.0,
+        field_step_oe=40.0,
+        calibration=SCRIPT_CAL,
     )
     steps, errors = plan_field_steps(settings)
     assert errors == []
@@ -46,7 +52,10 @@ def test_field_plan_includes_both_ends_and_reports_nominal_fields():
 
 def test_field_plan_runs_downward_when_stop_is_below_start():
     settings = VnaRunSettings(
-        field_start_oe=800.0, field_stop_oe=700.0, field_step_oe=50.0
+        field_start_oe=800.0,
+        field_stop_oe=700.0,
+        field_step_oe=50.0,
+        calibration=SCRIPT_CAL,
     )
     steps, _ = plan_field_steps(settings)
     assert [s.aux_voltage_v for s in steps] == [0.813, 0.762, 0.711]

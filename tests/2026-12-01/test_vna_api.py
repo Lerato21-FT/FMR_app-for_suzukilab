@@ -48,17 +48,18 @@ def test_defaults_report_the_vna_limits_and_settings(tmp_path):
     body = client.get("/api/vna/defaults").json()
     assert body["limits"]["max_points"] == 80_000
     assert body["limits"]["max_power_dbm"] == 5.0
-    assert body["limits"]["max_aux_voltage_v"] == 2.5
-    assert body["settings"]["calibration"]["field_per_volt_oe"] == 984.0
+    assert body["limits"]["max_aux_voltage_v"] == 10.0
+    assert body["settings"]["calibration"]["field_per_volt_oe"] == 996.3
     assert body["instrument_mode"] == "simulated"
 
 
 def test_preview_lists_fields_voltages_and_limit_errors(tmp_path):
     client, _ = make_client(tmp_path)
     body = client.post("/api/vna/preview", json=FAST).json()
-    assert [s["aux_voltage_v"] for s in body["steps"]] == [0.711, 0.813]
+    # Single supply, inverted: -700/996.3 = -0.7026, -800/996.3 = -0.8030.
+    assert [s["aux_voltage_v"] for s in body["steps"]] == [-0.703, -0.803]
     assert body["limit_errors"] == []
-    unsafe = {**FAST, "field_stop_oe": 5000.0}
+    unsafe = {**FAST, "field_stop_oe": 11000.0}  # 11.04 V at 996.3 Oe/V
     body = client.post("/api/vna/preview", json=unsafe).json()
     assert any("Aux Out" in e for e in body["limit_errors"])
 

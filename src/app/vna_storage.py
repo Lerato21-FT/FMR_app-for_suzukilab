@@ -85,7 +85,7 @@ def _signed(value: float) -> str:
 
 
 def calibration_tag(settings: VnaRunSettings) -> str:
-    """Return the field conversions for file names: ``984OeV-1.544x-11.956Oe``.
+    """Return the field conversions for file names: ``-996.3OeV-1.544x-11.956Oe``.
 
     That is the Aux Out conversion (negative when the output is inverted)
     and the gaussmeter calibration ``H = 1.544 x raw - 11.956 Oe``.

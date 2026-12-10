@@ -93,7 +93,10 @@ def test_vna_runs_save_in_the_shared_base_folder_without_a_vna_level(tmp_path):
 def _settings(**sweep: object) -> VnaRunSettings:
     base = {"points": 8001, "if_bandwidth_hz": 1000, "power_dbm": 5.0, "averages": 16}
     return VnaRunSettings(
-        sweep={**base, **sweep}, file_prefix="vna_LFO48", save_folder="lerato"
+        sweep={**base, **sweep},
+        file_prefix="vna_LFO48",
+        save_folder="lerato",
+        calibration={"field_per_volt_oe": 984.0, "aux_output_inverted": False},
     )
 
 

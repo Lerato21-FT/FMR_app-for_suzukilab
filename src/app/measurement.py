@@ -15,6 +15,12 @@ from app.calibration import (
 )
 from app.instruments.base import Lab
 from app.instruments.magnet import AuxOutMagnet
+from app.magnet import (
+    NonlinearConfirmationError,
+    SupplyResolutionError,
+    nonlinear_field_warnings,
+    resolve_supply,
+)
 from app.models import (
     SR830_MIN_SINE_V,
     DataPoint,
@@ -60,6 +66,8 @@ def check_limits(settings: RunSettings, limits: Limits) -> list[str]:
     (the supply is bipolar); limits apply to the magnitude.
     """
     plans, errors = plan_sweeps(settings)
+    supply = settings.calibration.magnet_supply
+    max_field = limits.magnet.supply(supply).max_field_oe
     for plan in plans:
         label = f"{plan.frequency_ghz} GHz"
         for end, volts, field in (
@@ -71,10 +79,10 @@ def check_limits(settings: RunSettings, limits: Limits) -> list[str]:
                     f"{label}: {end} Aux Out {volts} V exceeds the "
                     f"{limits.max_aux_voltage_v} V limit"
                 )
-            if abs(field) > limits.max_field_oe:
+            if abs(field) > max_field:
                 errors.append(
                     f"{label}: {end} field {field:.0f} Oe exceeds the "
-                    f"{limits.max_field_oe:.0f} Oe limit"
+                    f"{max_field:.0f} Oe limit ({supply} supply)"
                 )
         if plan.points > limits.max_points_per_sweep:
             errors.append(
@@ -104,6 +112,15 @@ def check_limits(settings: RunSettings, limits: Limits) -> list[str]:
             f"field_step_oe is more than {limits.max_ramp_step_v} V of Aux Out per step"
         )
     return errors
+
+
+def field_warnings(settings: RunSettings, limits: Limits) -> list[str]:
+    """Warn when a sweep goes above the linear field limit."""
+    plans, _ = plan_sweeps(settings)
+    return nonlinear_field_warnings(
+        (f for p in plans for f in (p.begin_field_oe, p.end_field_oe)),
+        limits.magnet,
+    )
 
 
 class _Run:
@@ -229,9 +246,16 @@ class MeasurementRunner:
         """Validate ``settings`` and start a run in a background thread.
 
         Raises:
-            RunSettingsError: if a limit is broken or a file name is taken.
+            RunSettingsError: if a limit is broken, the conversion disagrees
+                with ``.env`` or a file name is taken.
+            NonlinearConfirmationError: if a sweep goes above the linear
+                field limit and ``settings.confirm_nonlinear`` is false.
             RunConflictError: if another run is active.
         """
+        try:
+            settings = resolve_supply(settings, self._limits.magnet)
+        except SupplyResolutionError as exc:
+            raise RunSettingsError(exc.errors) from exc
         errors = check_limits(settings, self._limits)
         names = [sweep_relative_path(settings, f) for f in settings.frequencies_ghz]
         if len(set(names)) != len(names):
@@ -240,6 +264,9 @@ class MeasurementRunner:
         errors.extend(f"{name} already exists" for name in taken)
         if errors:
             raise RunSettingsError(errors)
+        warnings = field_warnings(settings, self._limits)
+        if warnings and not settings.confirm_nonlinear:
+            raise NonlinearConfirmationError(warnings)
         with self._lock:
             if self._active() is not None:
                 raise RunConflictError("a run is already active")

@@ -75,7 +75,7 @@ def read_csv(path):
 
 
 def test_calibration_tag_reads_like_the_conversion_formulas():
-    s = settings()
+    s = settings(calibration={"field_per_volt_oe": 984.0, "aux_output_inverted": False})
     assert calibration_tag(s) == "984OeV-1.544x-11.956Oe"
     inverted = settings(
         calibration={
@@ -98,6 +98,7 @@ def test_names_carry_the_measured_field_and_the_calibration():
         },
         save_folder="lerato",
         file_prefix="vna_LFO48",
+        calibration={"field_per_volt_oe": 984.0, "aux_output_inverted": False},
     )
     assert trace_relative_path(s, 1, 1499.6, 1503.24, s_parameter="S21") == (
         "lerato/vna_LFO48-001-+1499.6Oe-S21-sample+1503.2Oe-984OeV-1.544x-11.956Oe-"

@@ -129,7 +129,7 @@ def test_trace_preview_is_decimated_and_matches_the_saved_values(tmp_path):
 def test_limits_reject_unsafe_settings_before_any_command(tmp_path):
     runner, sim = make_runner(tmp_path)
     settings = fast_settings(
-        field_stop_oe=3000.0, sweep={"points": 90_000, "power_dbm": 10.0}
+        field_stop_oe=11000.0, sweep={"points": 90_000, "power_dbm": 10.0}
     )
     errors = check_vna_limits(settings, VnaLimits())
     assert any("Aux Out" in e for e in errors)

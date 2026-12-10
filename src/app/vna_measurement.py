@@ -36,6 +36,11 @@ from datetime import UTC, datetime
 
 from app.instruments.base import VectorNetworkAnalyzer, VnaLab
 from app.instruments.magnet import AuxOutMagnet
+from app.magnet import (
+    NonlinearConfirmationError,
+    SupplyResolutionError,
+    resolve_supply,
+)
 from app.models import RunState, SweepState
 from app.run_guard import RunConflictError, RunGuard
 from app.version import app_version
@@ -60,6 +65,7 @@ from app.vna_processing import (
     gaussmeter_field_oe,
     normalize,
     plan_field_steps,
+    vna_field_warnings,
 )
 from app.vna_storage import (
     BACKGROUND_HEADER,
@@ -228,8 +234,14 @@ class VnaRunner:
                 (written first by every run with this prefix and folder)
                 already exists. Trace names hold the sample field, so they
                 are known only when saved; the store never overwrites them.
+            NonlinearConfirmationError: if a field is above the linear
+                field limit and ``settings.confirm_nonlinear`` is false.
             RunConflictError: if any run (lock-in or VNA) is active.
         """
+        try:
+            settings = resolve_supply(settings, self._limits.magnet)
+        except SupplyResolutionError as exc:
+            raise VnaRunSettingsError(exc.errors) from exc
         errors = check_vna_limits(settings, self._limits)
         steps, _ = plan_field_steps(settings)
         if not steps:
@@ -240,6 +252,9 @@ class VnaRunner:
         )
         if errors:
             raise VnaRunSettingsError(errors)
+        warnings = vna_field_warnings(settings, self._limits)
+        if warnings and not settings.confirm_nonlinear:
+            raise NonlinearConfirmationError(warnings)
         with self._lock:
             self._guard.claim(VNA_MODE)
             try:

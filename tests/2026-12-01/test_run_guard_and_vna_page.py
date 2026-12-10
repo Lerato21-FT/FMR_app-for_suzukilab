@@ -59,7 +59,8 @@ def _leaf_fields(model, prefix=""):
 
 def test_every_vna_setting_has_an_input_on_the_vna_page():
     page = _page("vna.html")
-    assert set(_leaf_fields(VnaRunSettings())) <= page.names
+    fields = set(_leaf_fields(VnaRunSettings())) - {"confirm_nonlinear"}
+    assert fields <= page.names
 
 
 def test_every_element_the_vna_script_uses_exists():

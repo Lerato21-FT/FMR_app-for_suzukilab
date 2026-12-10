@@ -9,6 +9,7 @@ live in the backend and reach the page only through the API.
 import math
 from collections.abc import Sequence
 
+from app.magnet import nonlinear_field_warnings, resolve_supply
 from app.models import SR830_AUX_RESOLUTION_V
 from app.vna_models import (
     VnaCalibration,
@@ -106,6 +107,26 @@ def plan_field_steps(
     return steps, errors
 
 
+def _planned_fields(
+    settings: VnaRunSettings, steps: list[VnaFieldStep]
+) -> list[tuple[str, float, float]]:
+    """Return (label, Aux Out V, nominal field) for the background and each field."""
+    background_v = aux_voltage_for_field(
+        settings.background_field_oe, settings.calibration
+    )
+    checks = [("background", background_v, settings.background_field_oe)]
+    checks += [(f"field {s.index}", s.aux_voltage_v, s.field_oe) for s in steps]
+    return checks
+
+
+def vna_field_warnings(settings: VnaRunSettings, limits: VnaLimits) -> list[str]:
+    """Warn when a planned field is above the linear field limit."""
+    steps, _ = plan_field_steps(settings)
+    return nonlinear_field_warnings(
+        (field for _, _, field in _planned_fields(settings, steps)), limits.magnet
+    )
+
+
 def check_vna_limits(settings: VnaRunSettings, limits: VnaLimits) -> list[str]:
     """Return every way ``settings`` breaks ``limits`` (empty when safe).
 
@@ -114,19 +135,17 @@ def check_vna_limits(settings: VnaRunSettings, limits: VnaLimits) -> list[str]:
     """
     steps, errors = plan_field_steps(settings)
     cal = settings.calibration
-    background_v = aux_voltage_for_field(settings.background_field_oe, cal)
-    checks = [("background", background_v, settings.background_field_oe)]
-    checks += [(f"field {s.index}", s.aux_voltage_v, s.field_oe) for s in steps]
-    for label, volts, field in checks:
+    max_field = limits.magnet.supply(cal.magnet_supply).max_field_oe
+    for label, volts, field in _planned_fields(settings, steps):
         if abs(volts) > limits.max_aux_voltage_v:
             errors.append(
                 f"{label}: Aux Out {volts} V exceeds the "
                 f"{limits.max_aux_voltage_v} V limit"
             )
-        if abs(field) > limits.max_field_oe:
+        if abs(field) > max_field:
             errors.append(
-                f"{label}: {field:.0f} Oe exceeds the "
-                f"{limits.max_field_oe:.0f} Oe limit"
+                f"{label}: {field:.0f} Oe exceeds the {max_field:.0f} Oe limit "
+                f"({cal.magnet_supply} supply)"
             )
     sweep = settings.sweep
     if sweep.points > limits.max_points:
@@ -209,7 +228,12 @@ def decimation_indices(total: int, max_points: int) -> list[int]:
 
 
 def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
-    """Return the planned fields, timing and limit problems for the page."""
+    """Return the planned fields, timing and limit problems for the page.
+
+    Raises:
+        SupplyResolutionError: if the conversion disagrees with ``.env``.
+    """
+    settings = resolve_supply(settings, limits.magnet)
     steps, _ = plan_field_steps(settings)
     errors = check_vna_limits(settings, limits)
     cal = settings.calibration
@@ -246,4 +270,5 @@ def preview_vna_run(settings: VnaRunSettings, limits: VnaLimits) -> VnaPreview:
         estimated_sweep_seconds=sweep_s,
         estimated_run_seconds=run_s,
         limit_errors=errors,
+        warnings=vna_field_warnings(settings, limits),
     )

@@ -9,6 +9,7 @@
   --muted: #5f5f5a;
   --accent: #2563eb;
   --danger: #b91c1c;
+  --warn: #92400e;
   --border: #a8a8a2;
   --tab: #dcdcd8;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -24,6 +25,7 @@
     --muted: #a3a39e;
     --accent: #60a5fa;
     --danger: #f87171;
+    --warn: #fbbf24;
     --border: #44443f;
     --tab: #2a2a28;
   }
@@ -293,6 +295,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 
 .errors { color: var(--danger); margin: 0; padding-left: 1.1rem; font-size: 0.8rem; }
 .errors:empty { display: none; }
+.warnings { color: var(--warn); margin: 0; padding-left: 1.1rem; font-size: 0.8rem; }
+.warnings:empty { display: none; }
+input[readonly] { background: var(--tab); }
 
 .table-wrap { overflow: auto; min-height: 0; }
 

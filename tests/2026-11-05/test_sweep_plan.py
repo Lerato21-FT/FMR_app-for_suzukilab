@@ -11,7 +11,14 @@ from app.calibration import (
     gyromagnetic_ratio_mhz_per_oe,
 )
 from app.measurement import check_limits
-from app.models import Limits, Orientation, ResonanceModel, RunSettings
+from app.models import (
+    Limits,
+    MagnetConfig,
+    Orientation,
+    ResonanceModel,
+    RunSettings,
+    SupplyConfig,
+)
 from app.sweep_plan import plan_sweeps
 
 
@@ -70,7 +77,9 @@ def test_sweep_may_cross_zero_with_a_bipolar_supply():
 
 def test_sweeps_beyond_the_limits_are_rejected():
     s = settings(frequencies_ghz=[30.0], field_range_oe=2000.0)
-    errors = check_limits(s, Limits(max_field_oe=5000, max_aux_voltage_v=5.0))
+    single = SupplyConfig(field_per_volt_oe=996.3, max_field_oe=5000)
+    limits = Limits(max_aux_voltage_v=5.0, magnet=MagnetConfig(single=single))
+    errors = check_limits(s, limits)
     assert any("Oe limit" in e for e in errors)
     assert any("V limit" in e for e in errors)
 

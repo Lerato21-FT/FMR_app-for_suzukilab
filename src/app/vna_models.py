@@ -14,6 +14,8 @@ from app.models import (
     SAVE_FOLDER_PATTERN,
     SR830_AUX_RANGE_V,
     SR830_AUX_RESOLUTION_V,
+    MagnetConfig,
+    MagnetSupply,
     RunState,
     StrictModel,
     SweepState,
@@ -41,17 +43,25 @@ MAX_TRACE_PREVIEW_POINTS = 4000
 class VnaCalibration(StrictModel):
     """Field conversions for the magnet and gaussmeter used with the VNA.
 
-    The Aux Out defaults are the VNA script's values (984 Oe/V, positive volts
-    give a positive field). They differ from the lock-in setup's defaults, so
-    they are kept separately and are editable. The gaussmeter calibration
-    ``H = scale * raw + offset`` defaults to the lock-in setup's values.
+    The Aux Out conversion comes from ``.env`` for the chosen magnet supply,
+    as in lock-in mode (one supply 996.3 Oe/V, two 1984.4 Oe/V by default),
+    and the output is inverted by default; the user may uninvert it. The
+    gaussmeter calibration ``H = scale * raw + offset`` defaults to the
+    lock-in setup's values.
     """
 
+    magnet_supply: MagnetSupply = Field(
+        "single", description="One Kepco supply or two (sets Oe/V and max field)."
+    )
     field_per_volt_oe: float = Field(
-        984.0, gt=0, le=1e5, description="Magnet field per Aux Out volt (Oe/V)."
+        996.3,
+        gt=0,
+        le=1e5,
+        description="Magnet field per Aux Out volt (Oe/V). Set by the backend "
+        "from .env for magnet_supply; a different value is refused.",
     )
     aux_output_inverted: bool = Field(
-        False,
+        True,
         description="True when a negative Aux Out voltage gives a positive field.",
     )
     gaussmeter_scale: float = Field(
@@ -154,6 +164,11 @@ class VnaRunSettings(StrictModel):
     ramp_step_v: float = Field(0.05, ge=0.001, le=1.0)
     ramp_wait_ms: int = Field(50, ge=0, le=60_000)
     calibration: VnaCalibration = Field(default_factory=VnaCalibration)
+    confirm_nonlinear: bool = Field(
+        False,
+        description="The user confirmed a run that goes above the linear "
+        "field limit (see VnaPreview.warnings).",
+    )
     file_prefix: str = Field("vna", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
     save_folder: str = Field(
         "",
@@ -182,8 +197,8 @@ class VnaRunSettings(StrictModel):
 class VnaLimits(StrictModel):
     """Safety limits every VNA run is checked against before it starts."""
 
-    max_aux_voltage_v: float = Field(2.5, gt=0, le=SR830_AUX_RANGE_V)
-    max_field_oe: float = Field(10_000, gt=0)
+    max_aux_voltage_v: float = Field(10.0, gt=0, le=SR830_AUX_RANGE_V)
+    magnet: MagnetConfig = Field(default_factory=MagnetConfig)
     max_ramp_step_v: float = Field(0.1, gt=0, le=1.0)
     max_power_dbm: float = Field(5.0, le=30)
     max_points: int = Field(80_000, gt=0)
@@ -234,6 +249,11 @@ class VnaPreview(StrictModel):
     )
     estimated_run_seconds: float
     limit_errors: list[str]
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Allowed but needs confirm_nonlinear (fields above the "
+        "linear limit).",
+    )
 
 
 class VnaDefaults(StrictModel):

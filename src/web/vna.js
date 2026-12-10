@@ -20,6 +20,8 @@ const els = {
   remanenceReadout: document.getElementById("remanence-readout"),
   runErrors: document.getElementById("run-errors"),
   previewErrors: document.getElementById("preview-errors"),
+  previewWarnings: document.getElementById("preview-warnings"),
+  supplyLimit: document.getElementById("supply-limit"),
   previewSummary: document.getElementById("preview-summary"),
   previewRows: document.querySelector("#preview-table tbody"),
 };
@@ -119,6 +121,7 @@ function describeError(err) {
   const detail = err?.detail;
   if (!detail) return [`Page error: ${err?.message ?? err}`];
   if (typeof detail === "string") return [detail];
+  if (detail.code === "confirm_nonlinear") return ["Run not started.", ...detail.warnings];
   return detail.map((d) =>
     typeof d === "string" ? d : `${(d.loc || []).slice(1).join(".")}: ${d.msg}`
   );
@@ -145,6 +148,39 @@ function filesCell(fileNames) {
   return td;
 }
 
+// ---------- magnet supply and the linear-field warning ---------------------
+
+let magnet = null;  // limits.magnet from the defaults: per-supply Oe/V and max field (.env)
+
+// Show the chosen supply's Oe/V and maximum field, both set in .env.
+function showSupply() {
+  if (!magnet) return;
+  const supply = magnet[form.elements["calibration.magnet_supply"].value];
+  form.elements["calibration.field_per_volt_oe"].value = supply.field_per_volt_oe;
+  els.supplyLimit.textContent =
+    `Max ${supply.max_field_oe} Oe. Warning above ${magnet.linear_field_limit_oe} Oe.`;
+}
+
+// True when the backend refused a start only because fields go above the
+// linear limit, and the user chose "Continue anyway" in the dialog.
+function confirmNonlinear(err) {
+  if (err?.status !== 409 || err.detail?.code !== "confirm_nonlinear") return false;
+  return window.confirm(
+    `${err.detail.warnings.join("\n")}\n\nOK = continue anyway, Cancel = don't start.`
+  );
+}
+
+// POST a run; if the backend asks for confirmation, ask the user, then retry.
+async function postRun(path, settings) {
+  const post = (body) => api(path, { method: "POST", body: JSON.stringify(body) });
+  try {
+    return await post(settings);
+  } catch (err) {
+    if (!confirmNonlinear(err)) throw err;
+    return await post({ ...settings, confirm_nonlinear: true });
+  }
+}
+
 // ---------- preview --------------------------------------------------------
 
 let previewTimer = null;
@@ -168,6 +204,7 @@ async function updatePreview() {
   try {
     const preview = await api("/api/vna/preview", { method: "POST", body: JSON.stringify(readForm()) });
     showList(els.previewErrors, preview.limit_errors);
+    showList(els.previewWarnings, preview.warnings);
     const sParams = readForm().sweep.s_parameters;
     showSummary([
       ["Fields", String(preview.steps.length)],
@@ -185,6 +222,7 @@ async function updatePreview() {
     }));
   } catch (err) {
     showList(els.previewErrors, describeError(err));
+    showList(els.previewWarnings, []);
     showSummary([]);
     els.previewRows.replaceChildren();
   }
@@ -195,7 +233,7 @@ async function updatePreview() {
 async function startRun() {
   showList(els.runErrors, []);
   try {
-    const status = await api("/api/vna/runs", { method: "POST", body: JSON.stringify(readForm()) });
+    const status = await postRun("/api/vna/runs", readForm());
     followLatest = true;
     drawnKey = null;
     applyStatus(status);
@@ -366,7 +404,10 @@ async function init() {
   els.mode.textContent = `${defaults.instrument_mode} instruments`;
   els.dataDir.textContent = defaults.data_dir;
   els.addressWarning.hidden = !(defaults.instrument_mode === "hardware" && !defaults.vna_address_configured);
+  magnet = defaults.limits.magnet;
   fillForm(defaults.settings);
+  showSupply();
+  form.elements["calibration.magnet_supply"].addEventListener("input", showSupply);
   form.addEventListener("input", schedulePreview);
   form.addEventListener("submit", (event) => event.preventDefault());
   els.start.addEventListener("click", startRun);

@@ -17,6 +17,7 @@ from app.config import PROJECT_ROOT, AppConfig
 from app.instruments.base import Lab, VnaLab
 from app.instruments.simulated import create_simulated_lab
 from app.instruments.simulated_vna import create_simulated_vna_lab
+from app.magnet import NonlinearConfirmationError, SupplyResolutionError
 from app.measurement import MeasurementRunner, RunConflictError, RunSettingsError
 from app.models import (
     Defaults,
@@ -93,6 +94,14 @@ def default_vna_lab_factory(config: AppConfig) -> Callable[[], VnaLab]:
     )
 
 
+def _confirmation_needed(exc: NonlinearConfirmationError) -> HTTPException:
+    """409 that the page answers with a Continue / Cancel dialog."""
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        {"code": "confirm_nonlinear", "warnings": exc.warnings},
+    )
+
+
 def _relative_to_project(path: Path) -> str:
     """Show ``path`` relative to the repository when it is inside it."""
     path = path.resolve()
@@ -149,8 +158,16 @@ def create_app(
 
     @app.post("/api/preview")
     def post_preview(settings: RunSettings) -> Preview:
-        """Each frequency's centred sweep, the duration and any limit problems."""
-        return preview_run(settings, runner.limits)
+        """Each frequency's centred sweep, duration, limit problems and warnings.
+
+        422 if the settings' Oe/V disagrees with ``.env``.
+        """
+        try:
+            return preview_run(settings, runner.limits)
+        except SupplyResolutionError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
+            ) from exc
 
     @app.get("/api/instruments")
     def get_instruments() -> InstrumentsStatus:
@@ -184,13 +201,20 @@ def create_app(
 
     @app.post("/api/runs", status_code=status.HTTP_201_CREATED)
     def post_run(settings: RunSettings) -> RunStatus:
-        """Start a run (422 if unsafe or a file exists, 409 if one is active)."""
+        """Start a run.
+
+        422 if unsafe or a file exists; 409 if a run is active, or with
+        ``detail.code == "confirm_nonlinear"`` if a field is above the linear
+        limit and ``confirm_nonlinear`` is not set.
+        """
         try:
             return runner.start(settings)
         except RunSettingsError as exc:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
             ) from exc
+        except NonlinearConfirmationError as exc:
+            raise _confirmation_needed(exc) from exc
         except RunConflictError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
@@ -246,8 +270,16 @@ def create_app(
 
     @app.post("/api/vna/preview")
     def post_vna_preview(settings: VnaRunSettings) -> VnaPreview:
-        """Planned fields and Aux Out voltages, duration and limit problems."""
-        return preview_vna_run(settings, vna_runner.limits)
+        """Planned fields and Aux Out voltages, duration, limit problems, warnings.
+
+        422 if the settings' Oe/V disagrees with ``.env``.
+        """
+        try:
+            return preview_vna_run(settings, vna_runner.limits)
+        except SupplyResolutionError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
+            ) from exc
 
     @app.get("/api/vna/instruments")
     def get_vna_instruments() -> InstrumentsStatus:
@@ -281,13 +313,15 @@ def create_app(
 
     @app.post("/api/vna/runs", status_code=status.HTTP_201_CREATED)
     def post_vna_run(settings: VnaRunSettings) -> VnaRunStatus:
-        """Start a VNA run (422 if unsafe or a file exists, 409 if a run is active)."""
+        """Start a VNA run (422 if unsafe or a file exists; 409 as for /api/runs)."""
         try:
             return vna_runner.start(settings)
         except VnaRunSettingsError as exc:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
             ) from exc
+        except NonlinearConfirmationError as exc:
+            raise _confirmation_needed(exc) from exc
         except RunConflictError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 

@@ -61,19 +61,67 @@ class Orientation(StrEnum):
         return "In-plane" if self is Orientation.IN_PLANE else "Out-of-plane"
 
 
+#: How the electromagnet is powered: one Kepco supply or two.
+MagnetSupply = Literal["single", "double"]
+
+
+class SupplyConfig(StrictModel):
+    """Field conversion and largest allowed field for one supply setup."""
+
+    field_per_volt_oe: float = Field(
+        gt=0, le=1e5, description="Magnet field per SR830 Aux Out volt (Oe/V)."
+    )
+    max_field_oe: float = Field(
+        gt=0, le=1e5, description="Largest field a run may ask for (Oe)."
+    )
+
+
+class MagnetConfig(StrictModel):
+    """The two supply setups and the linear range of the field calibration.
+
+    Set in ``.env``; the defaults are the LabVIEW panel's values: one supply
+    about 996.3 Oe/V and at most 9741 Oe, two supplies about 1984.4 Oe/V and
+    at most 15905 Oe.
+    """
+
+    single: SupplyConfig = Field(
+        default_factory=lambda: SupplyConfig(field_per_volt_oe=996.3, max_field_oe=9741)
+    )
+    double: SupplyConfig = Field(
+        default_factory=lambda: SupplyConfig(
+            field_per_volt_oe=1984.4, max_field_oe=15905
+        )
+    )
+    linear_field_limit_oe: float = Field(
+        5000,
+        gt=0,
+        le=1e5,
+        description="Above this field (Oe) the gaussmeter-to-sample calibration "
+        "is no longer linear; a run that goes higher must be confirmed.",
+    )
+
+    def supply(self, name: MagnetSupply) -> SupplyConfig:
+        """Return the configuration of the ``single`` or ``double`` setup."""
+        return self.double if name == "double" else self.single
+
+
 class CalibrationSettings(StrictModel):
     """Conversion constants between instrument values and fields.
 
     Defaults are the values recorded on the LabVIEW front panel; they are
-    editable starting points, not constants of nature.
+    editable starting points, not constants of nature, except the Aux Out
+    conversion, which comes from ``.env`` for the chosen magnet supply.
     """
 
+    magnet_supply: MagnetSupply = Field(
+        "single", description="One Kepco supply or two (sets Oe/V and max field)."
+    )
     field_per_volt_oe: float = Field(
         996.3,
         gt=0,
         le=1e5,
-        description="Magnet field per SR830 Aux Out volt (Oe/V). One Kepco "
-        "supply ~996.3, two supplies ~1984.4.",
+        description="Magnet field per SR830 Aux Out volt (Oe/V). Set by the "
+        "backend from .env for magnet_supply; a different value is refused.",
     )
     aux_output_inverted: bool = Field(
         True,
@@ -168,6 +216,11 @@ class RunSettings(StrictModel):
     )
     lockin: LockInSettings = Field(default_factory=LockInSettings)
     calibration: CalibrationSettings = Field(default_factory=CalibrationSettings)
+    confirm_nonlinear: bool = Field(
+        False,
+        description="The user confirmed a run that goes above the linear "
+        "field limit (see Preview.warnings).",
+    )
     file_prefix: str = Field("fmr", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
     save_folder: str = Field(
         "",
@@ -215,8 +268,8 @@ class RunSettings(StrictModel):
 class Limits(StrictModel):
     """Safety limits that every run is checked against before it starts."""
 
-    max_aux_voltage_v: float = Field(5.0, gt=0, le=SR830_AUX_RANGE_V)
-    max_field_oe: float = Field(10_000, gt=0)
+    max_aux_voltage_v: float = Field(10.0, gt=0, le=SR830_AUX_RANGE_V)
+    magnet: MagnetConfig = Field(default_factory=MagnetConfig)
     max_rf_power_dbm: float = Field(20, le=25)
     max_ramp_step_v: float = Field(0.1, gt=0, le=1.0)
     max_points_per_sweep: int = Field(20_000, gt=0)
@@ -252,6 +305,11 @@ class Preview(StrictModel):
         description="Shortest wait per step the lock-in time constant allows (ms)."
     )
     limit_errors: list[str]
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Allowed but needs confirm_nonlinear (fields above the "
+        "linear limit).",
+    )
 
 
 class Defaults(StrictModel):

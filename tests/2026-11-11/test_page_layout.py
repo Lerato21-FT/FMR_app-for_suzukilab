@@ -70,7 +70,8 @@ def test_every_element_the_script_uses_exists():
 
 
 def test_every_run_setting_has_an_input():
-    assert set(_leaf_fields(RunSettings())) == PAGE.names
+    # confirm_nonlinear is set by the "Continue anyway" dialog, not an input.
+    assert set(_leaf_fields(RunSettings())) - {"confirm_nonlinear"} == PAGE.names
 
 
 @pytest.mark.parametrize("path", ["/", "/index.html", "/app.js", "/styles.css"])
