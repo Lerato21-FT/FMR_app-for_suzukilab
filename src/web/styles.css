@@ -165,6 +165,7 @@ h2 { font-size: 1rem; margin: 0; }
 
 .tab-panel { display: flex; flex-direction: column; gap: 0.5rem; }
 .tab-panel[hidden] { display: none; }
+[data-show-when][hidden] { display: none; }
 
 /* ---------- inputs ---------- */
 

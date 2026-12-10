@@ -64,10 +64,21 @@ function flatten(obj, prefix = "") {
   return out;
 }
 
+// Show only the inputs of the chosen frequency and field modes
+// (elements marked data-show-when="frequency_mode=range" and the like).
+function applyModes() {
+  for (const el of form.querySelectorAll("[data-show-when]")) {
+    const [name, value] = el.dataset.showWhen.split("=");
+    el.hidden = form.elements[name].value !== value;
+  }
+}
+
 function readForm() {
   const settings = {};
   for (const input of form.elements) {
     if (!input.name) continue;
+    // Inputs of the mode not chosen are left out; the backend ignores them.
+    if (input.closest("[data-show-when]")?.hidden) continue;
     let value;
     if (input.type === "checkbox") value = input.checked;
     else if (input.name === "frequencies_ghz") {
@@ -206,8 +217,8 @@ async function updatePreview() {
       const tr = document.createElement("tr");
       const cells = [
         String(s.frequency_ghz),
-        s.resonance_field_oe.toFixed(0),
-        `${s.begin_field_oe.toFixed(0)} → ${s.end_field_oe.toFixed(0)}`,
+        s.resonance_field_oe === null ? "—" : s.resonance_field_oe.toFixed(0),
+        `${s.begin_field_oe.toFixed(0)} → ${s.end_field_oe.toFixed(0)}${s.cut ? " (cut)" : ""}`,
         String(s.points),
         s.file_name,
       ];
@@ -417,7 +428,11 @@ async function init() {
   fillOptions("lockin.sensitivity_index", defaults.sensitivities);
   magnet = defaults.limits.magnet;
   fillForm(defaults.settings);
+  applyModes();
   showSupply();
+  for (const name of ["frequency_mode", "field_mode"]) {
+    form.elements[name].addEventListener("input", applyModes);
+  }
   setupTabs();
   form.elements["calibration.magnet_supply"].addEventListener("input", showSupply);
   form.addEventListener("input", schedulePreview);

@@ -125,21 +125,48 @@
     <!-- 3. What to measure and where to save it -->
     <section class="quadrant" id="q-list" aria-labelledby="q-list-title">
       <h2 id="q-list-title">Measurement list</h2>
-      <div class="grid list-grid">
-        <label class="span-rows">Frequencies (GHz)
-          <textarea name="frequencies_ghz" rows="6" spellcheck="false"
-            aria-describedby="freq-hint"></textarea>
-          <small id="freq-hint" class="muted">Separate with commas, spaces or new lines.</small>
-        </label>
+      <div class="grid">
         <label>Orientation
           <select name="orientation">
             <option value="in_plane">In-plane</option>
             <option value="out_of_plane">Out-of-plane</option>
           </select></label>
         <label>Angle (deg) <input name="angle_deg" type="number" step="any"></label>
-        <label>Field range (Oe) <input name="field_range_oe" type="number" step="any"></label>
-        <label>Field step (Oe) <input name="field_step_oe" type="number" step="any"></label>
       </div>
+      <fieldset>
+        <legend>Frequencies</legend>
+        <div class="grid">
+          <label>Enter as
+            <select name="frequency_mode">
+              <option value="list">List</option>
+              <option value="range">Start, stop, step</option>
+            </select></label>
+          <label class="span-2" data-show-when="frequency_mode=list">Frequencies (GHz)
+            <textarea name="frequencies_ghz" rows="3" spellcheck="false"
+              aria-describedby="freq-hint"></textarea>
+            <small id="freq-hint" class="muted">Separate with commas, spaces or new lines.</small>
+          </label>
+          <label data-show-when="frequency_mode=range">Start (GHz) <input name="frequency_start_ghz" type="number" step="any"></label>
+          <label data-show-when="frequency_mode=range">Stop (GHz) <input name="frequency_stop_ghz" type="number" step="any"></label>
+          <label data-show-when="frequency_mode=range">Step (GHz) <input name="frequency_step_ghz" type="number" step="any" min="0"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Field sweep</legend>
+        <div class="grid">
+          <label>Window
+            <select name="field_mode">
+              <option value="centered">Range around Hfmr guess</option>
+              <option value="start_stop">Start and stop fields</option>
+            </select></label>
+          <label data-show-when="field_mode=centered">Field range (Oe) <input name="field_range_oe" type="number" step="any"></label>
+          <label data-show-when="field_mode=start_stop">Start field (Oe) <input name="field_start_oe" type="number" step="any"></label>
+          <label data-show-when="field_mode=start_stop">Stop field (Oe) <input name="field_stop_oe" type="number" step="any"></label>
+          <label>Field step (Oe) <input name="field_step_oe" type="number" step="any"></label>
+        </div>
+        <small class="muted">Sweeps run from start to stop (the range: from the top down) and are
+          cut at the magnet's maximum field, with a warning.</small>
+      </fieldset>
       <fieldset>
         <legend>Save</legend>
         <div class="grid">
