@@ -138,6 +138,26 @@ out-of-reach warnings appear in the same preview list but need no
 confirmation. The pages answer
 that 409 with a confirm dialog and resend. Tests: `tests/2026-12-10/`.
 
+## Field calibration
+
+`calibration.html` (opened as a pop-up by **Field calibration…** on both
+pages) runs a two-pass Hall-probe calibration. One probe is moved between
+the sample position and its measurement position below it.
+
+| Module | Role |
+|---|---|
+| `calibration_models.py` | `FieldCalibrationSettings` (supply, inversion, field start/stop/step, waits, `center_source` = `load`/`measure`, `center_file`), `FieldPass`, `FieldCalibration` (scale, offset, R², points used, `measured_field_per_volt_oe`, `fit_line_oe`, paired points with residuals), status, preview and summaries |
+| `field_fit.py` | `fit_line` (least squares written out, no dependency) and `fit_calibration`: pairs passes by Aux Out voltage, fits `centre = scale × below + offset` over \|centre\| ≤ `linear_field_limit_oe` |
+| `calibration_run.py` | `plan_voltages` (limits checked, the default stop at the supply's maximum is rounded down to stay inside), `CalibrationRunner` (claims the shared `RunGuard` as "calibration" for the whole run, waits for Continue before each pass with the magnet at 0 V, saturates at the largest field, steps, reads, ramps to 0 V, saves, fits; modulation off; ramps to 0 V on every exit) |
+| `calibration_storage.py` | `CalibrationStore` (a `SweepStore`, so the same no-overwrite and inside-the-folder rules) under `<FMR_DATA_DIR>/calibrations/`; lists per supply, newest first; unreadable files are logged and reported |
+| `calibration_api.py` | `/api/calibration/...`: defaults, preview, saved (per supply), saved/{name}, latest?supply=, runs (start, status, continue, stop) |
+| `instruments` | `FieldLab` (SR830 and Lake Shore only; `open_hardware_field_lab`), so a calibration works without the RF source or VNA. In simulation `simulated_field_lab` moves the probe (`probe_position`): at the centre it reads the true field, below it the 1.544 × raw − 11.956 Oe relation, bending above 5000 Oe |
+| `web/gaussmeter-calibration.js` | Shared by `index.html` and `vna.html`: the *H read scale/offset from* picker (latest for the page's supply, any saved one, or typed values; read-only unless typed) and the pop-up button. It refreshes on focus and on the pop-up's `postMessage` |
+
+The calibration lab is opened per calibration and closed at the end; the
+lock-in and VNA labs stay open between runs. Tests:
+`tests/2026-12-10/test_field_calibration.py`.
+
 ## VNA mode
 
 A second acquisition mode for frequency-swept FMR with a Rohde & Schwarz VNA,

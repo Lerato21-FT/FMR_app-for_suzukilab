@@ -193,7 +193,7 @@ the page, and every conversion is done by the backend.
 | Magnet supply | single | choose single or double Kepco supply on the page; it sets the Oe/V and the maximum field |
 | Field per Aux volt | 996.3 Oe/V single, 1984.4 Oe/V double | from `.env` for the chosen supply; shown on the page, not editable there |
 | Aux Out inverted | yes | a negative voltage gives a positive field; untick to uninvert |
-| Gaussmeter scale / offset | 1.544 / −11.956 Oe | `H = scale × reading + offset` (08/20/2026) |
+| Gaussmeter scale / offset | latest field calibration for the chosen supply; otherwise 1.544 / −11.956 Oe (08/20/2026) | `H at the sample = scale × probe reading below + offset`; see *Field calibration* |
 | Modulation | 5.219 Oe/V rms | at 700 Hz; you set `Hmod` (default 2.0 Oe rms) and the sine amplitude is `Hmod ÷ this` |
 
 Resonance estimate (CGS), used to centre each sweep, with `γ = g μB / h`
@@ -204,6 +204,52 @@ Resonance estimate (CGS), used to centre each sweep, with `γ = g μB / h`
 - saturated out of plane: `f = γ (H − 4πMeff)`.
 
 Details are in `docs/fmr-model.md`.
+
+## Field calibration
+
+The Lake Shore's Hall probe sits below the sample during measurements. The
+field calibration finds the scale and offset that map its reading there to
+the field at the sample. Click **Field calibration…** on either page (next
+to *H read scale/offset from*) to open the calibration window.
+
+1. Choose the **supply** (single or double) and whether the Aux Out is
+   inverted. Calibrations are kept per supply.
+2. **Centre data**: load a saved centre pass (the latest, or pick one), or
+   measure a new one. The centre field doesn't change, so you rarely need to
+   measure it again. If none is saved for that supply, the window measures
+   one.
+3. **Start calibration.** The window tells you where to put the probe: at
+   the sample position for a centre pass, then at its measurement position
+   below the sample. Press **Continue** once it is there. The magnet is at
+   0 V whenever it waits for you.
+4. Each pass saturates at the largest field, steps through the fields
+   (default −5000 Oe to the supply's maximum in 250 Oe steps; a loaded centre
+   pass sets them) and reads the probe after each settle wait, then ramps to
+   0 V. Both passes use the same voltages in the same order, so the readings
+   pair by voltage. The left plot shows both passes live against Aux Out.
+5. The backend fits `centre = scale × below + offset` to the points with
+   |centre field| ≤ `FMR_LINEAR_FIELD_LIMIT_OE` (5000 Oe). The right plot shows
+   the fitted points, the rest and the line. The result shows the scale, the
+   offset, R², the points used and the measured Oe/V. The Oe/V is a check
+   only; `.env` is never changed.
+
+Everything is saved in `<FMR_DATA_DIR>/calibrations/` and never
+overwritten:
+- `center-<supply>-<date_time>.json` and `.csv`: a centre pass.
+- `below-<supply>-<date_time>.json` and `.csv`: a below pass.
+- `calibration-<supply>-<date_time>.json`: a calibration, with the fit and
+  every paired point.
+
+The CSV columns are `Aux_Out_V,Field_Nominal_Oe,Field_Probe_Oe`.
+
+On the lock-in and VNA pages, **H read scale/offset from** defaults to the
+*latest calibration for the supply selected on that page*. You can pick any
+saved calibration, or *Values typed below* to enter your own. The page
+looks again when you come back from the calibration window.
+
+A calibration holds the run lock, so no lock-in or VNA run can start until
+it finishes or you press **Stop**. Stopping ramps the magnet to 0 V. It
+never opens the RF source or the VNA, and the modulation stays off.
 
 ## Safety limits
 
