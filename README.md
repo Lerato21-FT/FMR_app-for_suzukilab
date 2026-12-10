@@ -83,20 +83,33 @@ The page is laid out like the LabVIEW front panel, in four quadrants:
 | | |
 |---|---|
 | **Data**: signal and phase against H | **Instrument setup**: tabs *H field setup*, *A83640B*, *SR830*, *Stepper Motor* |
-| **Measurement list**: frequencies, orientation, angle, field range and step, save folder | **Run**: Measure / Skip / Stop All, status and the preview |
+| **Measurement list**: frequencies (list or start/stop/step), orientation, angle, field window (range or start/stop) and step, save folder | **Run**: Measure / Skip / Stop All, status and the preview |
 
 On a narrow window the quadrants stack.
 
-1. In **Measurement list**, enter the frequencies (GHz, separated by commas,
-   spaces or new lines), the orientation, the angle (used only in the file
-   name until the stepper motor is ported), the **field range** and **field
-   step** (Oe), and the **save folder**. In the instrument tabs, set the RF
-   power (*A83640B*), the **modulation field** in Oe rms (*SR830*), and the
-   g-factor, Meff, calibration and waits (*H field setup*).
-   Each frequency gets its own sweep, centred on its Kittel resonance
-   estimate `Hres` and run from `Hres + range/2` down to `Hres − range/2`.
-   For example, a 1000 Oe range around `Hres = 1500 Oe` sweeps from 2000 Oe
-   to 1000 Oe. The supply is bipolar, so a sweep may cross zero.
+1. In **Measurement list**, enter the frequencies, the orientation, the
+   angle (used only in the file name until the stepper motor is ported), the
+   field window and **field step** (Oe), and the **save folder**. In the
+   instrument tabs, set the RF power (*A83640B*), the **modulation field** in
+   Oe rms (*SR830*), and the g-factor, Meff, calibration and waits (*H field
+   setup*).
+   - **Frequencies**, *Enter as*: **List** (GHz, separated by commas, spaces
+     or new lines, measured in that order), or **Start, stop, step**. A range
+     includes both ends and may run downward. If the step doesn't divide the
+     span, the last step is shorter and lands on stop: 2 to 6 GHz in 1.5 GHz
+     steps gives 2, 3.5, 5 and 6 GHz. At most 200 frequencies.
+   - **Field sweep**, *Window*: **Range around Hfmr guess** gives each
+     frequency its own sweep, centred on its Kittel resonance estimate
+     `Hres` and run from `Hres + range/2` down to `Hres − range/2`. For
+     example, a 1000 Oe range around `Hres = 1500 Oe` sweeps from 2000 Oe to
+     1000 Oe. **Start and stop fields** sweeps the same window at every
+     frequency, from start to stop as entered (up or down). The supply is
+     bipolar, so a sweep may cross zero.
+   - A sweep that asks for more than the magnet's maximum field (or the Aux
+     Out limit) is **cut** there, and the preview warns ("sweep cut to …").
+     A sweep lying wholly beyond the limit is refused. If the resonance guess
+     is beyond the limit, the sweep still runs, with a warning, because the
+     guess may be wrong. VNA runs are refused instead (see below).
 2. Check the preview in the **Run** quadrant:
    - a table row per frequency with `Hres`, the start and end field, the
      point count and the file it will be saved to;
@@ -210,8 +223,10 @@ sent. Set them in `.env`:
 | `FMR_MAX_POINTS_PER_SWEEP` | 20000 |
 
 The supply values and maximum fields are the LabVIEW panel's ("H max"). The
-field limit is checked on the nominal field (Aux Out × Oe/V) of every planned
-point, for the supply chosen on the page. The magnet saturates at high
+field limit applies to the nominal field (Aux Out × Oe/V), for the supply
+chosen on the page. Lock-in sweeps are cut at it (or at the Aux Out limit,
+whichever is stricter), rounded down to a whole mV. VNA runs with any field
+beyond it are refused. The magnet saturates at high
 current, so the real field there is below the nominal one.
 
 **Linear-field warning.** Above `FMR_LINEAR_FIELD_LIMIT_OE` the gaussmeter

@@ -81,7 +81,7 @@ four, so every named input is part of `RunSettings`.
 |---|---|
 | Top left: Data | Signal X and phase θ against H, with a sweep selector |
 | Top right: instrument setup | Tabs named as in the VI: **H field setup** (ramp, waits, H conversion, H read scale/offset, invert Vaux, Kittel g and Meff), **A83640B** (RF power), **SR830** (reference, time constant, sensitivity, modulation field and coil constant), **Stepper Motor** (placeholder until Q4 and task 6) |
-| Bottom left: measurement list | Frequencies (comma, space or newline separated), orientation, angle (file name only), field range and step, save folder and file prefix |
+| Bottom left: measurement list | Frequencies (`frequency_mode`: a comma, space or newline separated list, or start/stop/step), orientation, angle (file name only), field window (`field_mode`: range around the Kittel guess, or start/stop fields) and step, save folder and file prefix. Inputs of the mode not chosen are hidden and not sent |
 | Bottom right: run | Measure / Skip / Stop All, run status and errors, the backend preview as a table (Hres, sweep, points and file path per frequency) |
 
 Below 900 px the quadrants stack and the page scrolls. The save folder is a
@@ -117,11 +117,25 @@ Each run's calibration names its `magnet_supply`. `magnet.resolve_supply`
 copies that supply's Oe/V into the settings and re-validates them; a client
 that sends a different `field_per_volt_oe` gets 422. Preview and
 `start` both resolve first, so planning, limit checks and saved file names
-all use the `.env` conversion. `check_limits` / `check_vna_limits` refuse
-any planned field above the chosen supply's maximum. Fields above the
+all use the `.env` conversion. `check_vna_limits` refuses any VNA field
+above the chosen supply's maximum. Lock-in sweeps are cut instead:
+`sweep_plan.plan_sweeps(settings, limits)` rounds each end to 1 mV and clamps
+it to `reachable_aux_v` (the stricter of the Aux Out limit and the supply's
+maximum field, rounded down to a whole mV), records `requested_*_field_oe` and
+`cut` on the `SweepPlan`, and returns warnings for cut sweeps and for
+resonance guesses out of reach. A sweep wholly beyond the limit is an error.
+`check_limits` keeps its field and voltage checks as a second line of
+defence. The window comes from `field_mode` (`centered`: `Hres ± range/2`,
+from the top down; `start_stop`: `field_start_oe` to `field_stop_oe`, as
+entered). With `frequency_mode = "range"`, `RunSettings` fills
+`frequencies_ghz` from start/stop/step when it is validated
+(`models.expand_frequency_range`, rounded to 1 kHz, at most 200), so the
+run, the file names and the preview all use one list. Fields above the
 linear limit are allowed but produce `warnings` in the preview, and `start`
 raises `NonlinearConfirmationError` (HTTP 409, `detail.code =
-"confirm_nonlinear"`) unless `confirm_nonlinear` is true. The pages answer
+"confirm_nonlinear"`) unless `confirm_nonlinear` is true. Cut and
+out-of-reach warnings appear in the same preview list but need no
+confirmation. The pages answer
 that 409 with a confirm dialog and resend. Tests: `tests/2026-12-10/`.
 
 ## VNA mode
