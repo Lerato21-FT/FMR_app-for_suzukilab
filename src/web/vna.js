@@ -407,6 +407,7 @@ async function init() {
   magnet = defaults.limits.magnet;
   fillForm(defaults.settings);
   showSupply();
+  await initCalibrationPicker(form, schedulePreview);
   form.elements["calibration.magnet_supply"].addEventListener("input", showSupply);
   form.addEventListener("input", schedulePreview);
   form.addEventListener("submit", (event) => event.preventDefault());

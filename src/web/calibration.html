@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field calibration</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/plotly.min.js" defer></script>
+  <script src="calibration.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Field calibration</h1>
+    <span id="mode" class="badge">…</span>
+    <span class="muted">Field at the sample = scale × probe reading below + offset, fitted up to
+      <output id="fit-limit">…</output> Oe.</span>
+  </header>
+  <p id="connection" class="banner" role="alert" hidden>
+    Can't reach the app. Is <code>make run</code> (or <code>make run-sim</code>) still running?
+  </p>
+
+  <div class="calibration-layout">
+    <form id="cal-settings" class="quadrant" novalidate>
+      <h2>Settings</h2>
+      <fieldset>
+        <legend>Magnet</legend>
+        <div class="grid">
+          <label>Supply
+            <select name="magnet_supply">
+              <option value="single">Single Kepco supply</option>
+              <option value="double">Double Kepco supply</option>
+            </select></label>
+          <label class="check"><input name="aux_output_inverted" type="checkbox"> Invert Aux Out</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Centre pass (probe at the sample position)</legend>
+        <div class="grid">
+          <label>Centre data
+            <select name="center_source">
+              <option value="load">Load a saved centre pass</option>
+              <option value="measure">Measure a new one</option>
+            </select></label>
+          <label class="span-2" data-show-when="center_source=load">Saved centre pass
+            <select name="center_file"></select></label>
+        </div>
+        <small id="center-note" class="muted"></small>
+      </fieldset>
+      <fieldset data-show-when="center_source=measure">
+        <legend>Fields (the below pass repeats them)</legend>
+        <div class="grid">
+          <label>Start (Oe) <input name="field_start_oe" type="number" step="any"></label>
+          <label>Stop (Oe) <input name="field_stop_oe" type="number" step="any" placeholder="supply maximum"></label>
+          <label>Step (Oe) <input name="field_step_oe" type="number" step="any" min="0"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Waits and ramp</legend>
+        <div class="grid">
+          <label>Settle per field (ms) <input name="settle_wait_ms" type="number" step="1" min="0"></label>
+          <label>Saturate first (ms) <input name="saturate_wait_ms" type="number" step="1" min="0"></label>
+          <label>Ramp step (V) <input name="ramp_step_v" type="number" step="any" min="0.001"></label>
+          <label>Ramp wait (ms) <input name="ramp_wait_ms" type="number" step="1" min="0"></label>
+        </div>
+      </fieldset>
+      <p id="preview-summary" class="muted"></p>
+      <ul id="preview-errors" class="errors"></ul>
+
+      <div class="controls">
+        <button id="start" type="button">Start calibration</button>
+        <button id="continue" type="button" disabled>Continue</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </div>
+      <p id="instruction" class="instruction" role="status" hidden></p>
+      <p id="run-status" class="muted"></p>
+      <ul id="run-errors" class="errors"></ul>
+
+      <fieldset>
+        <legend>Result</legend>
+        <label>Show saved calibration <select id="saved-select"></select></label>
+        <dl id="result" class="summary"></dl>
+        <button id="done" type="button" class="secondary">Done (back to the measurement page)</button>
+      </fieldset>
+    </form>
+
+    <section class="quadrant plots" aria-label="Calibration plots">
+      <div id="field-plot" class="plot"></div>
+      <div id="fit-plot" class="plot"></div>
+    </section>
+  </div>
+</body>
+</html>

@@ -6,6 +6,7 @@
   <title>FMR acquisition · VNA</title>
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/plotly.min.js" defer></script>
+  <script src="gaussmeter-calibration.js" defer></script>
   <script src="vna.js" defer></script>
 </head>
 <body>
@@ -88,6 +89,10 @@
           <label>Field per volt (Oe/V) <input name="calibration.field_per_volt_oe" type="number" step="any" readonly
             title="Set in .env for the chosen supply"></label>
           <label class="check"><input name="calibration.aux_output_inverted" type="checkbox"> Invert Aux Out</label>
+          <label class="span-2">H read scale/offset from
+            <select id="cal-source" aria-describedby="cal-info"></select>
+            <small id="cal-info" class="muted"></small></label>
+          <button id="open-calibration" type="button" class="secondary">Field calibration…</button>
           <label>H read scale <input name="calibration.gaussmeter_scale" type="number" step="any" min="0" title="Field at the sample = scale × Lake Shore probe reading (below the sample) + offset"></label>
           <label>H read offset (Oe) <input name="calibration.gaussmeter_offset_oe" type="number" step="any"></label>
           <label>Ramp step (V) <input name="ramp_step_v" type="number" step="any" min="0.001"></label>

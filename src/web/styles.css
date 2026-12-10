@@ -319,3 +319,25 @@ th, td {
 th { position: sticky; top: 0; background: var(--panel); }
 td.file { font-family: ui-monospace, Consolas, monospace; white-space: normal; word-break: break-all; }
 tr.current td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* ---------- field calibration pop-up ---------- */
+
+.calibration-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(20rem, 26rem) 1fr;
+  gap: 0.5rem;
+}
+.calibration-layout .plots { display: flex; flex-direction: column; gap: 0.5rem; min-height: 520px; }
+.instruction {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  font-weight: 600;
+}
+.instruction[hidden] { display: none; }
+@media (max-width: 900px) {
+  .calibration-layout { grid-template-columns: 1fr; }
+}

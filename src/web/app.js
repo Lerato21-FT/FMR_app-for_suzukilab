@@ -430,6 +430,7 @@ async function init() {
   fillForm(defaults.settings);
   applyModes();
   showSupply();
+  await initCalibrationPicker(form, schedulePreview);
   for (const name of ["frequency_mode", "field_mode"]) {
     form.elements[name].addEventListener("input", applyModes);
   }
