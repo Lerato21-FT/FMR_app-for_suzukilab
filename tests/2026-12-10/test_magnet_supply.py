@@ -145,22 +145,22 @@ def test_lockin_can_be_uninverted(client):
     assert sweep["begin_v"] == pytest.approx(3000.0 / 996.3, abs=0.001)
 
 
-def test_lockin_single_supply_refuses_fields_above_9741_oe(client):
-    errors = client.post("/api/preview", json=lockin_settings(9800.0)).json()[
-        "limit_errors"
-    ]
-    assert any("9741 Oe limit" in e for e in errors)
-    response = client.post(
-        "/api/runs", json=lockin_settings(9800.0, confirm_nonlinear=True)
-    )
-    assert response.status_code == 422
+def test_lockin_single_supply_cuts_fields_above_9741_oe(client):
+    # Lock-in sweeps are cut at the limit, not refused (see
+    # test_lockin_sweep_modes.py); VNA runs are still refused.
+    body = client.post("/api/preview", json=lockin_settings(9800.0)).json()
+    assert body["limit_errors"] == []
+    assert body["sweeps"][0]["begin_field_oe"] <= 9741
+    assert any("9741 Oe" in w for w in body["warnings"])
 
 
-def test_lockin_double_supply_allows_9800_but_not_above_15905_oe(client):
+def test_lockin_double_supply_allows_9800_and_cuts_above_15905_oe(client):
     ok = client.post("/api/preview", json=lockin_settings(9800.0, "double")).json()
     assert ok["limit_errors"] == []
-    bad = client.post("/api/preview", json=lockin_settings(16000.0, "double")).json()
-    assert any("15905 Oe limit" in e for e in bad["limit_errors"])
+    assert ok["sweeps"][0]["cut"] is False
+    cut = client.post("/api/preview", json=lockin_settings(16000.0, "double")).json()
+    assert cut["sweeps"][0]["begin_field_oe"] <= 15905
+    assert any("15905 Oe" in w for w in cut["warnings"])
 
 
 def test_lockin_rejects_a_conversion_that_disagrees_with_env(client):

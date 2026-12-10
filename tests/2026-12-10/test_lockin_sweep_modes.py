@@ -123,9 +123,12 @@ def test_the_negative_end_is_cut_too(client):
 def test_a_sweep_entirely_beyond_the_limit_is_refused(client):
     body = preview(client, start_stop(10000.0, 11000.0))
     assert any("9741 Oe" in e for e in body["limit_errors"])
-    assert client.post(
-        "/api/runs", json=start_stop(10000.0, 11000.0, confirm_nonlinear=True)
-    ).status_code == 422
+    assert (
+        client.post(
+            "/api/runs", json=start_stop(10000.0, 11000.0, confirm_nonlinear=True)
+        ).status_code
+        == 422
+    )
 
 
 def test_a_resonance_guess_beyond_the_limit_only_warns(client):
@@ -160,22 +163,26 @@ def test_start_stop_sweeps_from_start_to_stop_as_entered(client):
     up = preview(client, start_stop(1000.0, 3000.0, field_step_oe=100.0))["sweeps"][0]
     assert up["begin_field_oe"] == pytest.approx(1000.0, abs=1.0)
     assert up["end_field_oe"] == pytest.approx(3000.0, abs=1.0)
-    assert up["points"] == 21
+    # 100 Oe rounds to a 0.100 V step (99.6 Oe): 2.007 V is 20 whole steps
+    # and a short last step onto 3000 Oe, so 22 points.
+    assert up["points"] == 22
     assert up["resonance_field_oe"] == pytest.approx(HRES_10GHZ)  # for reference
     down = preview(client, start_stop(3000.0, 1000.0))["sweeps"][0]
     assert down["begin_field_oe"] > down["end_field_oe"]
 
 
 def test_start_stop_uses_the_same_window_at_every_frequency(client):
-    sweeps = preview(
-        client, start_stop(500.0, 2500.0, frequencies_ghz=[5.0, 10.0])
-    )["sweeps"]
+    sweeps = preview(client, start_stop(500.0, 2500.0, frequencies_ghz=[5.0, 10.0]))[
+        "sweeps"
+    ]
     assert [round(s["begin_field_oe"]) for s in sweeps] == [500, 500]
     assert [round(s["end_field_oe"]) for s in sweeps] == [2500, 2500]
 
 
 def test_start_stop_needs_different_fields_and_a_step_inside_them(client):
-    assert client.post("/api/preview", json=start_stop(1000.0, 1000.0)).status_code == 422
+    assert (
+        client.post("/api/preview", json=start_stop(1000.0, 1000.0)).status_code == 422
+    )
     too_coarse = start_stop(1000.0, 1050.0, field_step_oe=100.0)
     assert client.post("/api/preview", json=too_coarse).status_code == 422
 
@@ -223,9 +230,21 @@ def test_a_frequency_range_has_no_rounding_noise(client):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"frequency_start_ghz": 1.0, "frequency_stop_ghz": 30.0, "frequency_step_ghz": 0.1},
-        {"frequency_start_ghz": 5.0, "frequency_stop_ghz": 5.0, "frequency_step_ghz": 1.0},
-        {"frequency_start_ghz": 5.0, "frequency_stop_ghz": 6.0, "frequency_step_ghz": 0.0},
+        {
+            "frequency_start_ghz": 1.0,
+            "frequency_stop_ghz": 30.0,
+            "frequency_step_ghz": 0.1,
+        },
+        {
+            "frequency_start_ghz": 5.0,
+            "frequency_stop_ghz": 5.0,
+            "frequency_step_ghz": 1.0,
+        },
+        {
+            "frequency_start_ghz": 5.0,
+            "frequency_stop_ghz": 6.0,
+            "frequency_step_ghz": 0.0,
+        },
     ],
 )
 def test_bad_frequency_ranges_are_refused(client, bad):

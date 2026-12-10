@@ -63,9 +63,12 @@ def check_limits(settings: RunSettings, limits: Limits) -> list[str]:
     """Return every way ``settings`` breaks ``limits`` (empty when safe).
 
     Every frequency's planned sweep is checked. Negative fields are allowed
-    (the supply is bipolar); limits apply to the magnitude.
+    (the supply is bipolar); limits apply to the magnitude. Lock-in sweeps
+    are cut at the field and Aux Out limits when planned, so those checks
+    are a second line of defence; a sweep wholly beyond them is refused by
+    :func:`app.sweep_plan.plan_sweeps`.
     """
-    plans, errors = plan_sweeps(settings)
+    plans, errors, _ = plan_sweeps(settings, limits)
     supply = settings.calibration.magnet_supply
     max_field = limits.magnet.supply(supply).max_field_oe
     for plan in plans:
@@ -115,8 +118,8 @@ def check_limits(settings: RunSettings, limits: Limits) -> list[str]:
 
 
 def field_warnings(settings: RunSettings, limits: Limits) -> list[str]:
-    """Warn when a sweep goes above the linear field limit."""
-    plans, _ = plan_sweeps(settings)
+    """Warn when a sweep goes above the linear field limit (needs confirming)."""
+    plans, _, _ = plan_sweeps(settings, limits)
     return nonlinear_field_warnings(
         (f for p in plans for f in (p.begin_field_oe, p.end_field_oe)),
         limits.magnet,
@@ -332,7 +335,7 @@ class MeasurementRunner:
         magnet: AuxOutMagnet | None = None
         final_state = RunState.FINISHED
         try:
-            plans, plan_errors = plan_sweeps(settings)
+            plans, plan_errors, _ = plan_sweeps(settings, self._limits)
             if plan_errors:
                 raise RunSettingsError(plan_errors)
             magnet = AuxOutMagnet(lab.lockin, lab.magnet_aux_channel)

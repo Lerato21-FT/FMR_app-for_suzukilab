@@ -64,9 +64,16 @@ def test_invalid_and_unsafe_settings_are_rejected(client):
     assert bad.status_code == 422
     unknown = client.post("/api/runs", json={**FAST, "surprise": 1})
     assert unknown.status_code == 422
-    unsafe = client.post("/api/runs", json={**FAST, "field_range_oe": 22000})
+    beyond = {
+        **FAST,
+        "field_mode": "start_stop",
+        "field_start_oe": 12000.0,
+        "field_stop_oe": 13000.0,
+        "confirm_nonlinear": True,
+    }
+    unsafe = client.post("/api/runs", json=beyond)
     assert unsafe.status_code == 422
-    assert any("V limit" in e for e in unsafe.json()["detail"])
+    assert any("beyond the 9741 Oe" in e for e in unsafe.json()["detail"])
 
 
 def test_run_lifecycle(client):

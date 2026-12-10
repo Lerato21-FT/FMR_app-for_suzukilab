@@ -19,6 +19,43 @@ SR830_AUX_RESOLUTION_V = 0.001
 
 FrequencyGHz = Annotated[float, Field(gt=0, le=40, allow_inf_nan=False)]
 
+#: Most frequencies one run may measure.
+MAX_FREQUENCIES = 200
+#: Frequencies from a range are rounded to 1 kHz, so 8.0 + 3 x 0.1 is 8.3.
+_FREQUENCY_DECIMALS = 6
+_EPS = 1e-9
+
+#: How the lock-in frequencies are entered: a list, or start, stop and step.
+FrequencyMode = Literal["list", "range"]
+#: How the lock-in field window is entered: a range centred on the Kittel
+#: guess, or start and stop fields.
+FieldMode = Literal["centered", "start_stop"]
+
+
+def expand_frequency_range(start: float, stop: float, step: float) -> list[float]:
+    """Return frequencies from ``start`` to ``stop`` inclusive, ``step`` apart.
+
+    The range may run downward. When the span is not a whole number of
+    steps, the last step is shorter and lands on ``stop``.
+
+    Raises:
+        ValueError: if ``step`` is not positive or ``start`` equals ``stop``.
+    """
+    if step <= 0:
+        raise ValueError("frequency_step_ghz must be positive")
+    span = stop - start
+    if abs(span) < _EPS:
+        raise ValueError("frequency_start_ghz and frequency_stop_ghz must differ")
+    sign = 1.0 if span > 0 else -1.0
+    count = int(abs(span) / step + _EPS)
+    values = [
+        round(start + sign * i * step, _FREQUENCY_DECIMALS) for i in range(count + 1)
+    ]
+    if abs(values[-1] - stop) > _EPS:
+        values.append(round(stop, _FREQUENCY_DECIMALS))
+    return values
+
+
 #: One folder name: starts with a letter or digit, never ends with a dot.
 _FOLDER_SEGMENT = r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_-])?"
 #: Up to four "/"-separated folder names, or empty for the data directory.
@@ -175,8 +212,18 @@ class ResonanceModel(StrictModel):
 class RunSettings(StrictModel):
     """Everything needed to run a set of field sweeps at fixed frequencies."""
 
+    frequency_mode: FrequencyMode = Field(
+        "list",
+        description="'list': frequencies_ghz as given; 'range': the backend "
+        "fills frequencies_ghz from frequency_start/stop/step_ghz.",
+    )
     frequencies_ghz: list[FrequencyGHz] = Field(
-        default_factory=lambda: [10.0], min_length=1, max_length=200
+        default_factory=lambda: [10.0], min_length=1, max_length=MAX_FREQUENCIES
+    )
+    frequency_start_ghz: FrequencyGHz = Field(8.0, description="Range mode only.")
+    frequency_stop_ghz: FrequencyGHz = Field(12.0, description="Range mode only.")
+    frequency_step_ghz: float = Field(
+        1.0, gt=0, le=40, description="Range mode only (GHz, positive)."
     )
     rf_power_dbm: float = Field(0.0, ge=-20, le=25)
     orientation: Orientation = Orientation.IN_PLANE
@@ -188,6 +235,17 @@ class RunSettings(StrictModel):
         description="Width of each sweep (Oe). Each sweep runs from "
         "Hres + range/2 down to Hres - range/2, where Hres is the Kittel "
         "estimate at that frequency.",
+    )
+    field_mode: FieldMode = Field(
+        "centered",
+        description="'centered': field_range_oe around the Kittel estimate; "
+        "'start_stop': from field_start_oe to field_stop_oe at every frequency.",
+    )
+    field_start_oe: float = Field(
+        3000.0, ge=-50_000, le=50_000, description="Start/stop mode only (Oe)."
+    )
+    field_stop_oe: float = Field(
+        0.0, ge=-50_000, le=50_000, description="Start/stop mode only (Oe)."
     )
     field_step_oe: float = Field(
         2.0,
@@ -242,7 +300,8 @@ class RunSettings(StrictModel):
         """Check the modulation, the field step and the frequencies.
 
         The modulation must be reachable by the SR830 sine output, the step
-        at least one Aux Out mV and within the range, and frequencies distinct.
+        at least one Aux Out mV and within the field window, and frequencies
+        distinct. In range mode the frequency list is filled in here.
         """
         m = self.calibration.modulation_oe_per_volt
         low, high = SR830_MIN_SINE_V * m, SR830_MAX_SINE_V * m
@@ -258,8 +317,29 @@ class RunSettings(StrictModel):
                 f"field_step_oe {self.field_step_oe} Oe is finer than the Aux Out "
                 f"resolution of 1 mV = {resolution_oe:.3g} Oe"
             )
-        if self.field_step_oe > self.field_range_oe:
-            raise ValueError("field_step_oe must not exceed field_range_oe")
+        if self.field_mode == "centered":
+            if self.field_step_oe > self.field_range_oe:
+                raise ValueError("field_step_oe must not exceed field_range_oe")
+        else:
+            span = abs(self.field_stop_oe - self.field_start_oe)
+            if span < _EPS:
+                raise ValueError("field_start_oe and field_stop_oe must differ")
+            if self.field_step_oe > span:
+                raise ValueError(
+                    "field_step_oe must not exceed the start-to-stop field span"
+                )
+        if self.frequency_mode == "range":
+            expanded = expand_frequency_range(
+                self.frequency_start_ghz,
+                self.frequency_stop_ghz,
+                self.frequency_step_ghz,
+            )
+            if len(expanded) > MAX_FREQUENCIES:
+                raise ValueError(
+                    f"the frequency range gives {len(expanded)} frequencies; "
+                    f"at most {MAX_FREQUENCIES} are allowed"
+                )
+            self.frequencies_ghz = expanded
         if len(set(self.frequencies_ghz)) != len(self.frequencies_ghz):
             raise ValueError("frequencies_ghz must not repeat")
         return self
@@ -276,10 +356,22 @@ class Limits(StrictModel):
 
 
 class SweepPlan(StrictModel):
-    """Where one frequency's sweep runs, derived from the Kittel estimate."""
+    """Where one frequency's sweep runs, after cutting it at the limits."""
 
     frequency_ghz: float
-    resonance_field_oe: float
+    resonance_field_oe: float | None = Field(
+        description="Kittel estimate (Oe); None when the model has no resonance "
+        "(start/stop mode still sweeps)."
+    )
+    requested_begin_field_oe: float = Field(
+        description="Where the sweep was asked to start, before cutting (Oe)."
+    )
+    requested_end_field_oe: float = Field(
+        description="Where the sweep was asked to end, before cutting (Oe)."
+    )
+    cut: bool = Field(
+        description="True when an end was cut at the maximum field or Aux Out limit."
+    )
     begin_field_oe: float = Field(description="Nominal field at begin_v (Oe).")
     end_field_oe: float = Field(description="Nominal field at end_v (Oe).")
     begin_v: float
@@ -307,8 +399,8 @@ class Preview(StrictModel):
     limit_errors: list[str]
     warnings: list[str] = Field(
         default_factory=list,
-        description="Allowed but needs confirm_nonlinear (fields above the "
-        "linear limit).",
+        description="Sweeps cut at the limit, resonance guesses out of reach, "
+        "and fields above the linear limit (only these need confirm_nonlinear).",
     )
 
 

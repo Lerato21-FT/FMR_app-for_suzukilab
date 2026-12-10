@@ -21,7 +21,7 @@ def preview_run(settings: RunSettings, limits: Limits) -> Preview:
     """
     s = resolve_supply(settings, limits.magnet)
     cal = s.calibration
-    plans, _ = plan_sweeps(s)  # check_limits reports the plan errors too
+    plans, _, cut_warnings = plan_sweeps(s, limits)  # check_limits reports errors
     sine_v = sine_amplitude_for_modulation(s.modulation_field_oe_rms, cal)
     total_ms = 0
     for plan in plans:
@@ -42,5 +42,5 @@ def preview_run(settings: RunSettings, limits: Limits) -> Preview:
         estimated_run_seconds=total_ms / 1000,
         min_step_wait_ms=min_step_wait_ms(s.lockin.time_constant_index),
         limit_errors=check_limits(s, limits),
-        warnings=field_warnings(s, limits),
+        warnings=cut_warnings + field_warnings(s, limits),
     )

@@ -57,7 +57,7 @@ def test_run_saves_sweeps_and_finds_the_simulated_resonance(tmp_path):
     assert status.state is RunState.FINISHED
     assert status.error is None and status.shutdown_errors == []
     assert [s.state for s in status.sweeps] == [SweepState.COMPLETE] * 2
-    plans, _ = plan_sweeps(settings)
+    plans, _, _ = plan_sweeps(settings, Limits())
     assert [s.point_count for s in status.sweeps] == [p.points for p in plans]
     assert all(s.saved for s in status.sweeps)
     assert_safe(sim)
@@ -154,9 +154,16 @@ def test_skip_moves_to_next_frequency(tmp_path):
 def test_limits_are_checked_before_anything_is_sent(tmp_path):
     runner, sim = make_runner(tmp_path)
     with pytest.raises(RunSettingsError) as info:
-        runner.start(fast_settings(field_range_oe=22000.0, rf_power_dbm=24))
+        runner.start(
+            fast_settings(
+                field_mode="start_stop",
+                field_start_oe=12000.0,
+                field_stop_oe=13000.0,
+                rf_power_dbm=24,
+            )
+        )
     messages = " ".join(info.value.errors)
-    assert "V limit" in messages and "RF power" in messages
+    assert "beyond the 9741 Oe" in messages and "RF power" in messages
     assert runner.latest_run_id() is None
     assert sim.state.rf_hz == 0.0
 
