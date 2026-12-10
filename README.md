@@ -177,8 +177,9 @@ the page, and every conversion is done by the backend.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Field per Aux volt | 996.3 Oe/V | one Kepco supply (≈1984.4 Oe/V with two) |
-| Aux Out inverted | yes | a negative voltage gives a positive field |
+| Magnet supply | single | choose single or double Kepco supply on the page; it sets the Oe/V and the maximum field |
+| Field per Aux volt | 996.3 Oe/V single, 1984.4 Oe/V double | from `.env` for the chosen supply; shown on the page, not editable there |
+| Aux Out inverted | yes | a negative voltage gives a positive field; untick to uninvert |
 | Gaussmeter scale / offset | 1.544 / −11.956 Oe | `H = scale × reading + offset` (08/20/2026) |
 | Modulation | 5.219 Oe/V rms | at 700 Hz; you set `Hmod` (default 2.0 Oe rms) and the sine amplitude is `Hmod ÷ this` |
 
@@ -193,18 +194,36 @@ Details are in `docs/fmr-model.md`.
 
 ## Safety limits
 
-Every run is checked against these before any command is sent. Set them in
-`.env`:
+Every run (lock-in and VNA) is checked against these before any command is
+sent. Set them in `.env`:
 
 | Variable | Default |
 |---|---|
-| `FMR_MAX_AUX_VOLTAGE_V` | 5.0 V |
-| `FMR_MAX_FIELD_OE` | 10000 Oe |
+| `FMR_MAX_AUX_VOLTAGE_V` | 10 V (the SR830 allows 10.5 V) |
+| `FMR_SINGLE_SUPPLY_OE_PER_V` | 996.3 Oe/V |
+| `FMR_SINGLE_SUPPLY_MAX_FIELD_OE` | 9741 Oe |
+| `FMR_DOUBLE_SUPPLY_OE_PER_V` | 1984.4 Oe/V |
+| `FMR_DOUBLE_SUPPLY_MAX_FIELD_OE` | 15905 Oe |
+| `FMR_LINEAR_FIELD_LIMIT_OE` | 5000 Oe (warning, not a limit) |
 | `FMR_MAX_RF_POWER_DBM` | 20 dBm |
 | `FMR_MAX_RAMP_STEP_V` | 0.1 V per step (also limits the sweep step) |
 | `FMR_MAX_POINTS_PER_SWEEP` | 20000 |
 
-The defaults are placeholders until the lab confirms its values.
+The supply values and maximum fields are the LabVIEW panel's ("H max"). The
+field limit is checked on the nominal field (Aux Out × Oe/V) of every planned
+point, for the supply chosen on the page. The magnet saturates at high
+current, so the real field there is below the nominal one.
+
+**Linear-field warning.** Above `FMR_LINEAR_FIELD_LIMIT_OE` the gaussmeter
+calibration (probe reading → field at the sample) is no longer linear. The
+preview shows a warning, and **Measure** opens a dialog: OK continues, Cancel
+doesn't start the run. The backend enforces this too: a start request
+without `confirm_nonlinear: true` gets HTTP 409 with
+`detail.code = "confirm_nonlinear"`.
+
+`FMR_MAX_FIELD_OE` and `FMR_VNA_MAX_AUX_VOLTAGE_V` were removed on
+2026-12-10. If they are still in `.env`, the app refuses to start and says
+what to use instead.
 
 ## VNA measurements
 
@@ -275,8 +294,10 @@ that moves with field shows as a dip at this field's resonance next to a
 peak at the previous field's.
 
 **Fields.** Each field is converted to an Aux Out voltage with the VNA
-calibration, by default **984 Oe/V, not inverted** (the script's values),
-and rounded to 1 mV. That gives the **nominal** field. Before every
+calibration of the chosen magnet supply, as in lock-in mode (by default
+single supply, **996.3 Oe/V, inverted**; untick *Invert Aux Out* to
+uninvert), and rounded to 1 mV. Until 2026-12-10 VNA mode used the old
+script's 984 Oe/V, not inverted. That gives the **nominal** field. Before every
 VNA sweep (each field and each background), after the settle wait, the app
 reads the Lake Shore 425 once. Its Hall probe sits below the sample, so that
 is the **probe** field; the gaussmeter calibration
@@ -288,7 +309,7 @@ and shuts down safely.
 **Saved data** goes to `<FMR_DATA_DIR>/<save folder>/`, the same base folder
 as lock-in runs, and files are never overwritten. Trace and background
 names end with `sample<field at the sample>Oe-<calibration>-<sweep>`: the
-field at the sample, the conversions (`984OeV-1.544x-11.956Oe`, i.e. Oe per Aux Out volt,
+field at the sample, the conversions (`-996.3OeV-1.544x-11.956Oe`, i.e. Oe per Aux Out volt,
 negative when inverted, then gaussmeter scale and offset) and the sweep
 settings (`<power>dBm-<IFBW>Hz-<N>avg-<points>pts`). The sample field is
 known only when the file is saved, so the preview shows `sample?Oe`. A run is
@@ -333,12 +354,11 @@ imaginary part moves by about 10⁻³ while the real part stays near 1). The
 raw amplitude is not a column; it is 20 log10 √(Raw_Real² + Raw_Imag²). For plotting, the backend thins each
 trace to at most 2000 points. The files keep every point.
 
-**Safety limits** (in `.env`). `FMR_MAX_FIELD_OE` and `FMR_MAX_RAMP_STEP_V`
-from the table above also apply.
+**Safety limits** (in `.env`). The Aux Out, magnet supply and ramp-step
+limits and the linear-field warning from the table above also apply.
 
 | Variable | Default |
 |---|---|
-| `FMR_VNA_MAX_AUX_VOLTAGE_V` | 2.5 V |
 | `FMR_VNA_MAX_POWER_DBM` | 5 dBm |
 | `FMR_VNA_MAX_POINTS` | 80000 |
 | `FMR_VNA_MAX_AVERAGES` | 1000 |

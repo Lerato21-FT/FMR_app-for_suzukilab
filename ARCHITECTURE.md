@@ -105,6 +105,25 @@ browser never runs an old `app.js` or `styles.css` against a new `index.html`.
 that every run setting and every element the script uses exists. The page has
 not been checked in a real browser yet (task 5, `make browser`).
 
+## Magnet supply and field limits
+
+Both modes drive the same Kepco supply (one, or two together) from SR830 Aux
+Out. `MagnetConfig` (`models.py`), built from `.env` by `config.py`, holds
+each supply's Oe/V and maximum field (single 996.3 Oe/V, 9741 Oe; double
+1984.4 Oe/V, 15905 Oe) and the linear field limit (5000 Oe). `Limits` and
+`VnaLimits` both carry it, with one `max_aux_voltage_v` (10 V).
+
+Each run's calibration names its `magnet_supply`. `magnet.resolve_supply`
+copies that supply's Oe/V into the settings and re-validates them; a client
+that sends a different `field_per_volt_oe` gets 422. Preview and
+`start` both resolve first, so planning, limit checks and saved file names
+all use the `.env` conversion. `check_limits` / `check_vna_limits` refuse
+any planned field above the chosen supply's maximum. Fields above the
+linear limit are allowed but produce `warnings` in the preview, and `start`
+raises `NonlinearConfirmationError` (HTTP 409, `detail.code =
+"confirm_nonlinear"`) unless `confirm_nonlinear` is true. The pages answer
+that 409 with a confirm dialog and resend. Tests: `tests/2026-12-10/`.
+
 ## VNA mode
 
 A second acquisition mode for frequency-swept FMR with a Rohde & Schwarz VNA,
@@ -145,10 +164,10 @@ VNA mode records the nominal field (Aux Out × Oe/V) and the Lake Shore
 reading: the probe field (the Hall probe sits below the sample) and, after
 the gaussmeter calibration, the field at the sample.
 `app/rename_vna_fields.py` (`make rename-vna-fields`) renames files saved
-with the earlier names (`meas…Oe`, `Field_Oe`, `Field_Raw`, `Field_Meas_Oe`). Its calibration (984 Oe/V, not
-inverted; gaussmeter 1.544 × raw − 11.956 Oe) is separate from lock-in
-mode's (996.3 Oe/V, inverted) until the lab confirms which magnet and supply
-each setup uses. In lock-in mode each `DataPoint` also carries
+with the earlier names (`meas…Oe`, `Field_Oe`, `Field_Raw`, `Field_Meas_Oe`). Since 2026-12-10 its Aux Out
+conversion comes from the same magnet supply settings as lock-in mode (see
+"Magnet supply and field limits"); before that it used the old script's
+984 Oe/V, not inverted. In lock-in mode each `DataPoint` also carries
 `expected_field_oe` (computed by the backend), and the page shows the last
 point's expected and measured field.
 
