@@ -154,9 +154,20 @@ the sample position and its measurement position below it.
 | `instruments` | `FieldLab` (SR830 and Lake Shore only; `open_hardware_field_lab`), so a calibration works without the RF source or VNA. In simulation `simulated_field_lab` moves the probe (`probe_position`): at the centre it reads the true field, below it the 1.544 × raw − 11.956 Oe relation, bending above 5000 Oe |
 | `web/gaussmeter-calibration.js` | Shared by `index.html` and `vna.html`: the *H read scale/offset from* picker (latest for the page's supply, any saved one, or typed values; read-only unless typed) and the pop-up button. It refreshes on focus and on the pop-up's `postMessage` |
 
-The calibration lab is opened per calibration and closed at the end; the
-lock-in and VNA labs stay open between runs. Tests:
-`tests/2026-12-10/test_field_calibration.py`.
+Tests: `tests/2026-12-10/test_field_calibration.py`.
+
+**One connection per instrument.** In hardware mode `create_app` builds one
+`instruments.hardware.HardwareSessions` pool. `open_hardware_lab`,
+`open_hardware_vna_lab` and `open_hardware_field_lab` all take their sessions
+from it, so the SR830 and the Lake Shore (a serial port, which Windows may
+refuse to open twice) are opened once and shared by the lock-in, VNA and
+calibration sets. Each set's `close()` leaves them open. The pool closes
+everything when the app shuts down (FastAPI lifespan). A failed open keeps
+the sessions already made, and a session that fails to configure is closed
+and not kept. Sharing is safe because the run guard allows one run at a
+time, and the SR830 and Lake Shore drivers keep no state. `make
+hardware-check` runs in its own process with a private pool, which it closes.
+Tests: `tests/2026-12-10/test_shared_connections.py`.
 
 ## VNA mode
 
