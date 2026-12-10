@@ -2,7 +2,7 @@
 
 from app.config import AppConfig, ConfigError
 from app.instruments.agilent83640b import Agilent83640B
-from app.instruments.base import Lab, SerialSession, VisaSession, VnaLab
+from app.instruments.base import FieldLab, Lab, SerialSession, VisaSession, VnaLab
 from app.instruments.lakeshore425 import (
     SERIAL_BAUD_RATE,
     SERIAL_DATA_BITS,
@@ -51,6 +51,45 @@ def open_hardware_lab(config: AppConfig) -> Lab:
         lockin=SR830(lockin),
         field_meter=LakeShore425(meter),
         rf_source=Agilent83640B(rf),
+        magnet_aux_channel=config.magnet_aux_channel,
+        close=close,
+    )
+
+
+def open_hardware_field_lab(config: AppConfig) -> FieldLab:
+    """Open VISA sessions to the SR830 and the Lake Shore 425 only.
+
+    Used by the field calibration, which needs neither the RF source nor the
+    VNA. PyVISA is imported here so simulated mode never loads NI-VISA.
+
+    Raises:
+        pyvisa.Error: if an instrument cannot be opened.
+    """
+    import pyvisa
+
+    manager = pyvisa.ResourceManager()
+    opened: list[object] = []
+    try:
+        lockin = manager.open_resource(config.sr830_address)
+        opened.append(lockin)
+        meter = manager.open_resource(config.lakeshore_address)
+        opened.append(meter)
+        configure_lockin_session(lockin)
+        configure_lakeshore_session(meter)
+    except Exception:
+        for resource in opened:
+            resource.close()  # type: ignore[attr-defined]
+        manager.close()
+        raise
+
+    def close() -> None:
+        for resource in (lockin, meter):
+            resource.close()
+        manager.close()
+
+    return FieldLab(
+        lockin=SR830(lockin),
+        field_meter=LakeShore425(meter),
         magnet_aux_channel=config.magnet_aux_channel,
         close=close,
     )

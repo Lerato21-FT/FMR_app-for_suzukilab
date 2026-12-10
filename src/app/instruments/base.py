@@ -161,6 +161,22 @@ class VectorNetworkAnalyzer(Protocol):
 
 
 @dataclass
+class FieldLab:
+    """The instruments a field calibration uses: the SR830 and the gaussmeter.
+
+    No RF source or VNA, so a calibration works whichever setup is connected.
+    ``set_probe_position`` exists only in simulation, where it stands in for
+    the user moving the probe; on hardware it is None.
+    """
+
+    lockin: LockIn
+    field_meter: FieldMeter
+    magnet_aux_channel: int
+    close: Callable[[], None]
+    set_probe_position: Callable[[str], None] | None = None
+
+
+@dataclass
 class VnaLab:
     """The instruments one VNA run uses: the SR830 (magnet), gaussmeter and VNA."""
 

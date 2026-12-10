@@ -21,7 +21,7 @@ from app.api import create_app
 from app.calibration_models import FieldPass, FieldPassPoint
 from app.config import AppConfig
 from app.field_fit import fit_calibration, fit_line
-from app.instruments.simulated import create_simulated_lab
+from app.instruments.simulated import create_simulated_lab, simulated_field_lab
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "web"
 
@@ -30,7 +30,7 @@ FAST = {
     "settle_wait_ms": 0,
     "saturate_wait_ms": 0,
     "ramp_wait_ms": 0,
-    "ramp_step_v": 1.0,
+    "ramp_step_v": 0.1,  # the largest step the limits allow
 }
 
 
@@ -42,7 +42,12 @@ def lab():
 @pytest.fixture
 def client(tmp_path, lab):
     config = replace(AppConfig.from_env({}), data_dir=tmp_path)
-    app = create_app(config, lab_factory=lambda: lab.lab, sleep=lambda _s: None)
+    app = create_app(
+        config,
+        lab_factory=lambda: lab.lab,
+        calibration_lab_factory=lambda: simulated_field_lab(lab),
+        sleep=lambda _s: None,
+    )
     with TestClient(app) as test_client:
         yield test_client
 
@@ -67,7 +72,9 @@ def calibrate(client, **settings):
         status = status_until(client, run_id, {"awaiting_probe", "finished", "failed"})
         if status["state"] != "awaiting_probe":
             return status
-        assert client.post(f"/api/calibration/runs/{run_id}/continue").status_code == 202
+        assert (
+            client.post(f"/api/calibration/runs/{run_id}/continue").status_code == 202
+        )
 
 
 def make_pass(position, centre_fields, below_of):
@@ -146,7 +153,10 @@ def test_passes_with_different_voltages_cannot_be_paired():
 
 
 def test_preview_runs_from_minus_5000_oe_to_the_supply_maximum(client):
-    body = client.post("/api/calibration/preview", json={"field_step_oe": 250}).json()
+    body = client.post(
+        "/api/calibration/preview",
+        json={"field_step_oe": 250, "center_source": "measure"},
+    ).json()
     assert body["limit_errors"] == []
     volts = body["aux_voltages_v"]
     assert volts[0] == 5.019  # -5000 Oe, inverted: 5000 / 996.3 = 5.0186 V
@@ -158,13 +168,18 @@ def test_preview_runs_from_minus_5000_oe_to_the_supply_maximum(client):
 
 def test_preview_uses_the_double_supply(client):
     body = client.post(
-        "/api/calibration/preview", json={"magnet_supply": "double", "field_step_oe": 1000}
+        "/api/calibration/preview",
+        json={
+            "magnet_supply": "double",
+            "field_step_oe": 1000,
+            "center_source": "measure",
+        },
     ).json()
     assert body["aux_voltages_v"][-1] == -8.015  # 15905 / 1984.4 = 8.0150 V
 
 
 def test_a_stop_field_beyond_the_supply_maximum_is_refused(client):
-    settings = {**FAST, "field_stop_oe": 12000.0}
+    settings = {**FAST, "field_stop_oe": 12000.0, "center_source": "measure"}
     body = client.post("/api/calibration/preview", json=settings).json()
     assert any("9741 Oe" in e for e in body["limit_errors"])
     assert client.post("/api/calibration/runs", json=settings).status_code == 422
@@ -197,7 +212,9 @@ def test_measuring_both_passes_recovers_the_probe_calibration(client, lab, tmp_p
 
 def test_a_saved_centre_pass_is_reused_so_only_the_below_pass_is_measured(client):
     first = calibrate(client, center_source="measure")["result"]
-    started = client.post("/api/calibration/runs", json={**FAST, "center_source": "load"})
+    started = client.post(
+        "/api/calibration/runs", json={**FAST, "center_source": "load"}
+    )
     assert started.status_code == 201
     run_id = started.json()["run_id"]
     waiting = status_until(client, run_id, {"awaiting_probe"})
@@ -212,13 +229,15 @@ def test_a_saved_centre_pass_is_reused_so_only_the_below_pass_is_measured(client
 
 
 def test_calibrations_are_kept_per_supply(client):
-    assert client.get(
-        "/api/calibration/latest", params={"supply": "double"}
-    ).status_code == 404
+    assert (
+        client.get("/api/calibration/latest", params={"supply": "double"}).status_code
+        == 404
+    )
     calibrate(client, center_source="measure")
-    assert client.get(
-        "/api/calibration/latest", params={"supply": "double"}
-    ).status_code == 404
+    assert (
+        client.get("/api/calibration/latest", params={"supply": "double"}).status_code
+        == 404
+    )
     # A double-supply calibration cannot load a single-supply centre pass.
     response = client.post(
         "/api/calibration/runs",
@@ -229,9 +248,12 @@ def test_calibrations_are_kept_per_supply(client):
     saved = client.get("/api/calibration/saved", params={"supply": "single"}).json()
     assert len(saved["calibrations"]) == 1
     assert len(saved["centers"]) == 1
-    assert client.get("/api/calibration/saved", params={"supply": "double"}).json()[
-        "calibrations"
-    ] == []
+    assert (
+        client.get("/api/calibration/saved", params={"supply": "double"}).json()[
+            "calibrations"
+        ]
+        == []
+    )
 
 
 def test_any_saved_calibration_can_be_read_back(client):

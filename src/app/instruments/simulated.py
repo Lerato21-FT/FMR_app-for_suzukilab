@@ -16,13 +16,18 @@ from app.calibration import (
     modulation_rms_oe,
     raw_reading_for_field,
 )
-from app.instruments.base import Lab
+from app.instruments.base import FieldLab, Lab
 from app.models import (
     SR830_MIN_SINE_V,
     CalibrationSettings,
     LockInSettings,
     Orientation,
 )
+
+#: The simulated probe below the sample is linear up to this field (Oe)...
+_LINEAR_LIMIT_OE = 5000.0
+#: ...and reads this fraction more per 5000 Oe beyond it.
+_BEND_ABOVE_LIMIT = 0.03
 
 
 @dataclass
@@ -51,6 +56,9 @@ class _State:
     magnet_channel: int = 1
     #: Field the magnet keeps at 0 V; the gaussmeter sees it, tests set it.
     remanence_oe: float = 0.0
+    #: Where the Hall probe is: below the sample (as in measurements) or at
+    #: the sample position (centre, during a calibration).
+    probe_position: str = "below"
 
     def field_oe(self) -> float:
         return aux_voltage_to_field_oe(
@@ -124,10 +132,20 @@ class SimulatedFieldMeter:
         return "Simulated,MODEL425,0,1.0"
 
     def read_field(self) -> float:
-        """Return the raw reading that the calibration maps to the true field."""
+        """Return the probe reading at its present position.
+
+        At the centre it reads the true field at the sample. Below the sample
+        it reads what the calibration maps back to the true field, linear up
+        to 5000 Oe and bending away from that line above (as the real probe
+        does, which is why calibrations fit only up to 5000 Oe).
+        """
         state = self._state
         true_field = state.field_oe() + state.remanence_oe + state.rng.gauss(0.0, 0.05)
-        return raw_reading_for_field(true_field, state.calibration)
+        if state.probe_position == "center":
+            return true_field
+        raw = raw_reading_for_field(true_field, state.calibration)
+        excess = max(0.0, abs(true_field) - _LINEAR_LIMIT_OE)
+        return raw * (1.0 + _BEND_ABOVE_LIMIT * excess / _LINEAR_LIMIT_OE)
 
 
 class SimulatedRFSource:
@@ -183,3 +201,22 @@ def create_simulated_lab(
         close=lambda: None,
     )
     return SimulatedLab(lab=lab, state=state)
+
+
+def simulated_field_lab(sim: SimulatedLab) -> FieldLab:
+    """Return the calibration's view of ``sim``, sharing its state.
+
+    Its ``set_probe_position`` moves the simulated probe, standing in for
+    the user moving the real one.
+    """
+
+    def move(position: str) -> None:
+        sim.state.probe_position = position
+
+    return FieldLab(
+        lockin=sim.lab.lockin,
+        field_meter=sim.lab.field_meter,
+        magnet_aux_channel=sim.lab.magnet_aux_channel,
+        close=lambda: None,
+        set_probe_position=move,
+    )

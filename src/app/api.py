@@ -13,9 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from starlette.types import Scope
 
+from app.calibration_api import calibration_router
+from app.calibration_run import CalibrationRunner
+from app.calibration_storage import CalibrationStore
 from app.config import PROJECT_ROOT, AppConfig
-from app.instruments.base import Lab, VnaLab
-from app.instruments.simulated import create_simulated_lab
+from app.instruments.base import FieldLab, Lab, VnaLab
+from app.instruments.simulated import create_simulated_lab, simulated_field_lab
 from app.instruments.simulated_vna import create_simulated_vna_lab
 from app.magnet import NonlinearConfirmationError, SupplyResolutionError
 from app.measurement import MeasurementRunner, RunConflictError, RunSettingsError
@@ -102,6 +105,17 @@ def _confirmation_needed(exc: NonlinearConfirmationError) -> HTTPException:
     )
 
 
+def default_field_lab_factory(config: AppConfig) -> Callable[[], FieldLab]:
+    """Return a factory for the calibration's SR830 + gaussmeter set."""
+    if config.instrument_mode == "hardware":
+        from app.instruments.hardware import open_hardware_field_lab
+
+        return lambda: open_hardware_field_lab(config)
+    return lambda: simulated_field_lab(
+        create_simulated_lab(magnet_aux_channel=config.magnet_aux_channel)
+    )
+
+
 def _relative_to_project(path: Path) -> str:
     """Show ``path`` relative to the repository when it is inside it."""
     path = path.resolve()
@@ -115,10 +129,11 @@ def create_app(
     lab_factory: Callable[[], Lab] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     vna_lab_factory: Callable[[], VnaLab] | None = None,
+    calibration_lab_factory: Callable[[], FieldLab] | None = None,
 ) -> FastAPI:
     """Build the FastAPI app (tests inject a config, labs and fast sleep)."""
     config = config or AppConfig.from_env()
-    guard = RunGuard()  # one run at a time across lock-in and VNA modes
+    guard = RunGuard()  # one run at a time: lock-in, VNA or field calibration
     runner = MeasurementRunner(
         lab_factory=lab_factory or default_lab_factory(config),
         store=SweepStore(config.data_dir),
@@ -139,9 +154,18 @@ def create_app(
         "measurements.",
         version="0.2.0",
     )
+    calibration_runner = CalibrationRunner(
+        lab_factory=calibration_lab_factory or default_field_lab_factory(config),
+        store=CalibrationStore(config.data_dir),  # <data>/calibrations/
+        limits=config.limits,
+        guard=guard,
+        sleep=sleep,
+    )
     app.state.runner = runner
     app.state.vna_runner = vna_runner
+    app.state.calibration_runner = calibration_runner
     app.state.config = config
+    app.include_router(calibration_router(calibration_runner, config.instrument_mode))
 
     @app.get("/api/settings/defaults")
     def get_defaults() -> Defaults:
