@@ -76,6 +76,28 @@ read-only state: the error queue, trigger source, sweep settings and RF output.
 200 Oe, −10 dBm, 801 points) through an app already started with `make run`,
 and prints each state change and any error.
 
+### Remembered settings
+
+Each page starts from the settings of its **last run that started**: the
+lock-in page, the VNA page and the field calibration window each have their
+own. So a restart keeps g, Meff, the gaussmeter scale and offset, the
+frequencies, the save folder and the rest. A line under the header says
+whether the page started from the last run or from the built-in defaults,
+and **Reset to defaults** refills the form with the built-in values (they are
+remembered only once a run starts with them).
+
+- Settings are saved only when a run starts; a refused run saves nothing.
+- The magnet supply's Oe/V always comes from `.env`, and the "Continue above
+  5000 Oe" answer is asked again on every run.
+- The scale/offset picker starts on the latest field calibration for the
+  chosen supply. Until there is one, it uses the last run's values, and it
+  always offers **Last run** as a choice.
+- The files are in `.state/simulated/` and `.state/hardware/` (gitignored),
+  so simulated runs never replace real ones. `make run` and `make run-sim`
+  set `FMR_STATE_DIR=.state`; tests and `make verify` keep nothing. Delete the
+  folder to forget everything. A file that no longer fits the settings (after
+  an update) is ignored with a note, and the built-in defaults are used.
+
 ## Taking a measurement
 
 The page is laid out like the LabVIEW front panel, in four quadrants:

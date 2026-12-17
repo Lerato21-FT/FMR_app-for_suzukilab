@@ -182,6 +182,34 @@ remembers the last time constant, for its auto-function timeout). `make
 hardware-check` runs in its own process with a private pool, which it closes.
 Tests: `tests/2026-12-10/test_shared_connections.py`.
 
+## Remembered settings
+
+`last_settings.py` keeps the settings of the last started lock-in run, VNA
+run and field calibration, one JSON file each (`last-lockin.json`,
+`last-vna.json`, `last-calibration.json`) in
+`FMR_STATE_DIR/<instrument mode>/`. `config.resolve_state_dir` accepts only a
+folder inside the repository; empty (the default, so tests and `make verify`)
+turns remembering off. `make run` and `make run-sim` set `.state`
+(gitignored).
+
+- The run-start endpoints save the validated settings after the runner has
+  accepted them, so refused runs are never kept, and with
+  `confirm_nonlinear` false. The write is atomic (temporary file, then
+  `os.replace`); a failure is logged and does not affect the started run.
+- The defaults endpoints (`/api/settings/defaults`, `/api/vna/defaults`,
+  `/api/calibration/defaults`) return the remembered settings as `settings`
+  with `settings_source` (`last_run` or `defaults`), a `settings_note` when a
+  file could not be used, and `built_in_settings` for the Reset button.
+  A file is validated with the same Pydantic model on every load; one that no
+  longer fits falls back to the built-in defaults. The supply's Oe/V is
+  replaced with the `.env` value on load.
+- `gaussmeter-calibration.js` adds a **Last run** choice to the scale/offset
+  picker and starts on it only when the supply has no calibration yet;
+  `initSettingsSource` shows the source line and wires Reset on all three
+  pages.
+
+Tests: `tests/2026-12-17/test_last_settings.py`.
+
 ## VNA mode
 
 A second acquisition mode for frequency-swept FMR with a Rohde & Schwarz VNA,
