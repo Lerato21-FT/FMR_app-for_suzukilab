@@ -127,6 +127,16 @@ On a narrow window the quadrants stack.
    settled before each reading. With 100 ms that is 300 ms, which is the
    default. The page shows the minimum next to both settings, and a run with a
    shorter wait is refused.
+
+   The *SR830* tab also sets the **reserve**, **input** (A or A−B),
+   **coupling**, **shield ground**, **line notch filters** and **auto-phase**.
+   The defaults are what the LabVIEW VI used: Auto Reserve, input A, AC,
+   float, no line filters and auto-phase on (the sync filter is always off
+   and the slope 12 dB/oct). Every run sends all of them to the SR830. Auto
+   Reserve and auto-phase run once, at the start of the first sweep, with the
+   modulation and RF on and the field at 0 V, after 10 time constants to
+   settle. Choose a fixed reserve (Low Noise, Normal or High Reserve) or
+   untick auto-phase to skip them.
 3. Press **Measure**. For each frequency, the app:
    - sets the RF frequency and power, turns the RF on and sets the modulation;
    - ramps the field to the start and waits for the sample to saturate;

@@ -80,7 +80,7 @@ four, so every named input is part of `RunSettings`.
 | Quadrant | Contents |
 |---|---|
 | Top left: Data | Signal X and phase θ against H, with a sweep selector |
-| Top right: instrument setup | Tabs named as in the VI: **H field setup** (ramp, waits, H conversion, H read scale/offset, invert Vaux, Kittel g and Meff), **A83640B** (RF power), **SR830** (reference, time constant, sensitivity, modulation field and coil constant), **Stepper Motor** (placeholder until Q4 and task 6) |
+| Top right: instrument setup | Tabs named as in the VI: **H field setup** (ramp, waits, H conversion, H read scale/offset, invert Vaux, Kittel g and Meff), **A83640B** (RF power), **SR830** (reference, time constant, sensitivity, reserve, input, coupling, ground, line filters, auto-phase, modulation field and coil constant), **Stepper Motor** (placeholder until Q4 and task 6) |
 | Bottom left: measurement list | Frequencies (`frequency_mode`: a comma, space or newline separated list, or start/stop/step), orientation, angle (file name only), field window (`field_mode`: range around the Kittel guess, or start/stop fields) and step, save folder and file prefix. Inputs of the mode not chosen are hidden and not sent |
 | Bottom right: run | Measure / Skip / Stop All, run status and errors, the backend preview as a table (Hres, sweep, points and file path per frequency) |
 
@@ -99,6 +99,18 @@ acquisition app never contacts the analysis app itself.
 sensitivity (SENS) tables. The defaults endpoint sends them with labels, and
 the page shows them as dropdowns. `check_limits` refuses a wait per step
 shorter than 3 time constants, and the preview reports that minimum.
+
+`LockInSettings` also carries the reserve, input source, coupling, ground,
+line filters and auto-phase, each a `Literal` (so no free text reaches the
+SR830), defaulting to what the LabVIEW VI used. The VI relied on the NI
+driver's reset and defaults; the app never sends `*RST` (it zeroes Aux Out),
+so `SR830.configure` sends every setting explicitly (`ISRC`, `ICPL`, `IGND`,
+`ILIN`, `OFSL 1`, `SYNC 0`, and `RMOD` for a fixed reserve). Auto Reserve
+(`ARSV`) and auto-phase (`APHS`) need the modulation on, so the runner calls
+them once per run, in the first sweep after RF and the modulation turn on
+and 10 time constants of settling; the driver polls serial-poll bit 1
+(`*STB? 1`) until each has finished, with a timeout of 10 s plus 100 time
+constants. Tests: `tests/2026-12-17/test_lockin_input_settings.py`.
 The page and `/vendor/` files are served with `Cache-Control: no-cache`, so a
 browser never runs an old `app.js` or `styles.css` against a new `index.html`.
 `tests/2026-11-11/test_page_layout.py` checks the quadrants, the tab names, and
@@ -165,7 +177,8 @@ calibration sets. Each set's `close()` leaves them open. The pool closes
 everything when the app shuts down (FastAPI lifespan). A failed open keeps
 the sessions already made, and a session that fails to configure is closed
 and not kept. Sharing is safe because the run guard allows one run at a
-time, and the SR830 and Lake Shore drivers keep no state. `make
+time, and the drivers keep no state that a run depends on (the SR830 only
+remembers the last time constant, for its auto-function timeout). `make
 hardware-check` runs in its own process with a private pool, which it closes.
 Tests: `tests/2026-12-10/test_shared_connections.py`.
 
