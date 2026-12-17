@@ -399,6 +399,20 @@ async function identify() {
 
 // ---------- start-up -------------------------------------------------------
 
+// The last run's scale and offset, offered by the calibration picker.
+function lastRunCalibration(defaults) {
+  if (defaults.settings_source !== "last_run") return null;
+  const cal = defaults.settings.calibration;
+  return { supply: cal.magnet_supply, scale: cal.gaussmeter_scale, offset: cal.gaussmeter_offset_oe };
+}
+
+// Back to "Latest calibration" (or the typed values when there is none).
+function resetCalibrationPicker() {
+  const select = document.getElementById("cal-source");
+  select.value = "latest";
+  select.dispatchEvent(new Event("change"));
+}
+
 async function init() {
   const defaults = await api("/api/vna/defaults");
   els.mode.textContent = `${defaults.instrument_mode} instruments`;
@@ -407,7 +421,12 @@ async function init() {
   magnet = defaults.limits.magnet;
   fillForm(defaults.settings);
   showSupply();
-  await initCalibrationPicker(form, schedulePreview);
+  await initCalibrationPicker(form, schedulePreview, lastRunCalibration(defaults));
+  initSettingsSource(defaults, (settings) => {
+    fillForm(settings);
+    showSupply();
+    resetCalibrationPicker();
+  });
   form.elements["calibration.magnet_supply"].addEventListener("input", showSupply);
   form.addEventListener("input", schedulePreview);
   form.addEventListener("submit", (event) => event.preventDefault());

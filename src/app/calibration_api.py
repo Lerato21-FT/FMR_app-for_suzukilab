@@ -23,21 +23,32 @@ from app.calibration_run import (
     CalibrationRunner,
     CalibrationSettingsError,
 )
+from app.last_settings import LastSettingsStore
 from app.models import MagnetSupply
 from app.run_guard import RunConflictError
 
 
 def calibration_router(
-    runner: CalibrationRunner, instrument_mode: Literal["simulated", "hardware"]
+    runner: CalibrationRunner,
+    instrument_mode: Literal["simulated", "hardware"],
+    last_settings: LastSettingsStore | None = None,
 ) -> APIRouter:
-    """Return the ``/api/calibration`` routes for ``runner``."""
+    """Return the ``/api/calibration`` routes for ``runner``.
+
+    ``last_settings`` remembers each started calibration's settings and
+    serves them as the window's starting values.
+    """
+    remembered = last_settings or LastSettingsStore(None, runner.limits.magnet)
     router = APIRouter(prefix="/api/calibration")
 
     @router.get("/defaults")
     def get_defaults() -> CalibrationDefaults:
-        """Default calibration settings and the fit limit."""
+        """Starting settings (the last calibration's, if any) and the fit limit."""
+        loaded = remembered.load("calibration", FieldCalibrationSettings)
         return CalibrationDefaults(
-            settings=FieldCalibrationSettings(),
+            settings=loaded.settings,
+            settings_source=loaded.source,
+            settings_note=loaded.note,
             fit_limit_oe=runner.limits.magnet.linear_field_limit_oe,
             instrument_mode=instrument_mode,
         )
@@ -82,13 +93,15 @@ def calibration_router(
         422 if unsafe or no centre pass can be loaded; 409 if a run is active.
         """
         try:
-            return runner.start(settings)
+            started = runner.start(settings)
         except CalibrationSettingsError as exc:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
             ) from exc
         except RunConflictError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        remembered.save("calibration", settings)
+        return started
 
     @router.get("/runs/latest")
     def get_latest_run() -> CalibrationStatus:

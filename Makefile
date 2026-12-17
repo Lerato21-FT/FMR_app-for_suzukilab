@@ -91,10 +91,10 @@ $(VENDOR):
 vendor: $(VENDOR)
 
 run: install vendor
-	$(PY) -m uvicorn app.api:app --app-dir src --host 127.0.0.1 --port $(FMR_PORT)
+	FMR_STATE_DIR=.state $(PY) -m uvicorn app.api:app --app-dir src --host 127.0.0.1 --port $(FMR_PORT)
 
 run-sim: install vendor
-	FMR_INSTRUMENTS=simulated $(PY) -m uvicorn app.api:app --app-dir src --host 127.0.0.1 --port $(FMR_PORT)
+	FMR_INSTRUMENTS=simulated FMR_STATE_DIR=.state $(PY) -m uvicorn app.api:app --app-dir src --host 127.0.0.1 --port $(FMR_PORT)
 
 test: install
 	FMR_INSTRUMENTS=simulated $(PY) -m pytest $(TEST_PATHS)

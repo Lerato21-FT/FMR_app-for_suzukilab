@@ -6,6 +6,7 @@
   <title>Field calibration</title>
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/plotly.min.js" defer></script>
+  <script src="gaussmeter-calibration.js" defer></script>
   <script src="calibration.js" defer></script>
 </head>
 <body>
@@ -15,6 +16,10 @@
     <span class="muted">Field at the sample = scale × probe reading below + offset, fitted up to
       <output id="fit-limit">…</output> Oe.</span>
   </header>
+  <p class="settings-source">
+    <span id="settings-source" class="muted"></span>
+    <button id="reset-settings" type="button" class="secondary">Reset to defaults</button>
+  </p>
   <p id="connection" class="banner" role="alert" hidden>
     Can't reach the app. Is <code>make run</code> (or <code>make run-sim</code>) still running?
   </p>

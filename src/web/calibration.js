@@ -336,6 +336,11 @@ async function init() {
   els.fitLimit.textContent = String(defaults.fit_limit_oe);
   fillForm(defaults.settings);
   await refreshSaved();
+  initSettingsSource(defaults, (settings) => {
+    fillForm(settings);
+    applyModes();
+    refreshSaved().then(schedulePreview);
+  });
   form.addEventListener("input", schedulePreview);
   form.elements.magnet_supply.addEventListener("input", () => refreshSaved().then(schedulePreview));
   form.elements.center_source.addEventListener("input", applyModes);

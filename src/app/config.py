@@ -48,6 +48,9 @@ class AppConfig:
     #: until set in ``.env`` (needed only in hardware mode).
     vna_address: str = ""
     vna_limits: VnaLimits = field(default_factory=VnaLimits)
+    #: Where the last run's settings are kept (``FMR_STATE_DIR``, inside the
+    #: repository); ``None`` turns remembering off (tests, ``make verify``).
+    state_dir: Path | None = None
 
     @classmethod
     def from_env(
@@ -113,6 +116,7 @@ class AppConfig:
             ),
             vna_address=env.get("FMR_VNA_ADDRESS", "").strip(),
             vna_limits=vna_limits,
+            state_dir=resolve_state_dir(env.get("FMR_STATE_DIR", "").strip(), root),
         )
 
 
@@ -141,6 +145,24 @@ def resolve_data_dir(value: str, root: Path = PROJECT_ROOT) -> Path:
     path = (root / given).resolve()
     if not path.is_relative_to(root.resolve()):
         raise ConfigError("a relative FMR_DATA_DIR must stay inside the repository")
+    return path
+
+
+def resolve_state_dir(value: str, root: Path = PROJECT_ROOT) -> Path | None:
+    """Return the folder for the last run's settings (``FMR_STATE_DIR``).
+
+    Empty means off. The folder must be inside the repository, because the
+    app writes nothing else outside it; it is created when first needed.
+
+    Raises:
+        ConfigError: if the folder would be outside the repository.
+    """
+    if not value:
+        return None
+    given = Path(value)
+    path = (given if given.is_absolute() else root / given).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ConfigError("FMR_STATE_DIR must be a folder inside the repository")
     return path
 
 

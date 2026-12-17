@@ -191,6 +191,17 @@ class CalibrationDefaults(StrictModel):
     """Default settings and the limits, for the calibration page."""
 
     settings: FieldCalibrationSettings
+    built_in_settings: FieldCalibrationSettings = Field(
+        default_factory=FieldCalibrationSettings,
+        description="For the window's Reset button.",
+    )
+    settings_source: Literal["last_run", "defaults"] = Field(
+        "defaults",
+        description="'last_run': settings is the last run's; 'defaults': built in.",
+    )
+    settings_note: str = Field(
+        "", description="Why the last run's settings were not used, if so."
+    )
     fit_limit_oe: float
     instrument_mode: Literal["simulated", "hardware"]
 

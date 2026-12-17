@@ -260,6 +260,16 @@ class VnaDefaults(StrictModel):
     """Default VNA settings and limits, for populating the page."""
 
     settings: VnaRunSettings
+    built_in_settings: VnaRunSettings = Field(
+        default_factory=VnaRunSettings, description="For the page's Reset button."
+    )
+    settings_source: Literal["last_run", "defaults"] = Field(
+        "defaults",
+        description="'last_run': settings is the last run's; 'defaults': built in.",
+    )
+    settings_note: str = Field(
+        "", description="Why the last run's settings were not used, if so."
+    )
     limits: VnaLimits
     instrument_mode: Literal["simulated", "hardware"]
     vna_address_configured: bool

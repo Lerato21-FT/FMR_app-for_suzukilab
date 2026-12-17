@@ -39,7 +39,7 @@ LOCKIN = {
 }
 VNA = {
     "sweep": {"start_ghz": 4.0, "stop_ghz": 8.0, "points": 401},
-    "field_start_oe": 700.0,
+    "field_start_oe": 600.0,
     "field_stop_oe": 800.0,
     "field_step_oe": 100.0,
     "background_wait_ms": 0,
@@ -188,9 +188,9 @@ def test_a_restart_starts_from_the_last_vna_run(tmp_path):
     with make_client(tmp_path, state) as client:
         body = client.get("/api/vna/defaults").json()
     assert body["settings_source"] == "last_run"
-    assert body["settings"]["field_start_oe"] == 700.0
+    assert body["settings"]["field_start_oe"] == 600.0
     assert body["settings"]["sweep"]["points"] == 401
-    assert body["built_in_settings"]["field_start_oe"] != 700.0
+    assert body["built_in_settings"]["field_start_oe"] == 700.0
 
 
 def test_a_restart_starts_from_the_last_calibration(tmp_path):

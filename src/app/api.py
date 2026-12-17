@@ -21,6 +21,7 @@ from app.config import PROJECT_ROOT, AppConfig
 from app.instruments.base import FieldLab, Lab, VnaLab
 from app.instruments.simulated import create_simulated_lab, simulated_field_lab
 from app.instruments.simulated_vna import create_simulated_vna_lab
+from app.last_settings import LastSettingsStore
 from app.magnet import NonlinearConfirmationError, SupplyResolutionError
 from app.measurement import MeasurementRunner, RunConflictError, RunSettingsError
 from app.models import (
@@ -199,13 +200,22 @@ def create_app(
     app.state.vna_runner = vna_runner
     app.state.calibration_runner = calibration_runner
     app.state.config = config
-    app.include_router(calibration_router(calibration_runner, config.instrument_mode))
+    last_settings = LastSettingsStore(
+        config.state_dir / config.instrument_mode if config.state_dir else None,
+        config.limits.magnet,
+    )
+    app.include_router(
+        calibration_router(calibration_runner, config.instrument_mode, last_settings)
+    )
 
     @app.get("/api/settings/defaults")
     def get_defaults() -> Defaults:
-        """Default run settings and the active safety limits."""
+        """Starting settings (the last run's, if any) and the safety limits."""
+        loaded = last_settings.load("lockin", RunSettings)
         return Defaults(
-            settings=RunSettings(),
+            settings=loaded.settings,
+            settings_source=loaded.source,
+            settings_note=loaded.note,
             limits=runner.limits,
             instrument_mode=config.instrument_mode,
             data_dir=_relative_to_project(config.data_dir),
@@ -266,7 +276,7 @@ def create_app(
         limit and ``confirm_nonlinear`` is not set.
         """
         try:
-            return runner.start(settings)
+            started = runner.start(settings)
         except RunSettingsError as exc:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
@@ -275,6 +285,8 @@ def create_app(
             raise _confirmation_needed(exc) from exc
         except RunConflictError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        last_settings.save("lockin", settings)
+        return started
 
     @app.get("/api/runs/latest")
     def get_latest_run() -> RunStatus:
@@ -317,9 +329,12 @@ def create_app(
 
     @app.get("/api/vna/defaults")
     def get_vna_defaults() -> VnaDefaults:
-        """Default VNA run settings and the active VNA safety limits."""
+        """Starting VNA settings (the last run's, if any) and the VNA limits."""
+        loaded = last_settings.load("vna", VnaRunSettings)
         return VnaDefaults(
-            settings=VnaRunSettings(),
+            settings=loaded.settings,
+            settings_source=loaded.source,
+            settings_note=loaded.note,
             limits=vna_runner.limits,
             instrument_mode=config.instrument_mode,
             vna_address_configured=bool(config.vna_address),
@@ -373,7 +388,7 @@ def create_app(
     def post_vna_run(settings: VnaRunSettings) -> VnaRunStatus:
         """Start a VNA run (422 if unsafe or a file exists; 409 as for /api/runs)."""
         try:
-            return vna_runner.start(settings)
+            started = vna_runner.start(settings)
         except VnaRunSettingsError as exc:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors
@@ -382,6 +397,8 @@ def create_app(
             raise _confirmation_needed(exc) from exc
         except RunConflictError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        last_settings.save("vna", settings)
+        return started
 
     @app.get("/api/vna/runs/latest")
     def get_latest_vna_run() -> VnaRunStatus:

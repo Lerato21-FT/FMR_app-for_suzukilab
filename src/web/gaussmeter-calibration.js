@@ -6,16 +6,23 @@
 
 /**
  * Set up the "H read scale/offset from" picker.
+ *
+ * It starts on the latest calibration for the chosen supply; when there is
+ * none, on the last run's values (if the page started from the last run);
+ * otherwise on the values typed in the form.
  * @param {HTMLFormElement} form  the page's settings form
  * @param {() => void} onChange   called after the scale or offset changes
+ * @param {{supply: string, scale: number, offset: number} | null} lastRun
+ *   the last run's supply, scale and offset, or null
  */
-function initCalibrationPicker(form, onChange) {
+function initCalibrationPicker(form, onChange, lastRun = null) {
   const select = document.getElementById("cal-source");
   const info = document.getElementById("cal-info");
   const scale = form.elements["calibration.gaussmeter_scale"];
   const offset = form.elements["calibration.gaussmeter_offset_oe"];
   const supply = form.elements["calibration.magnet_supply"];
   let saved = [];  // this supply's calibrations, newest first (backend order)
+  let first = true;  // the first refresh picks the starting choice
 
   const describe = (c) =>
     `${new Date(c.created_at).toLocaleString()}: ×${c.gaussmeter_scale.toFixed(4)}, ` +
@@ -31,6 +38,15 @@ function initCalibrationPicker(form, onChange) {
 
   function apply() {
     const choice = select.value;
+    if (choice === "last" && lastRun) {
+      scale.readOnly = true;
+      offset.readOnly = true;
+      scale.value = lastRun.scale;
+      offset.value = lastRun.offset;
+      info.textContent = "The values the last run used.";
+      onChange();
+      return;
+    }
     const chosen = choice === "latest" ? saved[0] : saved.find((c) => c.file_name === choice);
     const manual = choice === "entered" || !chosen;
     scale.readOnly = !manual;
@@ -56,9 +72,17 @@ function initCalibrationPicker(form, onChange) {
       saved = [];
       info.textContent = `Could not load saved calibrations (${err.message}).`;
     }
-    const previous = select.value || "latest";
+    const hasLast = Boolean(lastRun) && lastRun.supply === supply.value;
+    let previous = select.value || "latest";
+    if (first) previous = saved.length ? "latest" : hasLast ? "last" : "entered";
+    first = false;
+    const lastText = hasLast
+      ? `Last run: ×${Number(lastRun.scale).toFixed(4)}, ` +
+        `${lastRun.offset >= 0 ? "+" : ""}${Number(lastRun.offset).toFixed(2)} Oe`
+      : "";
     select.replaceChildren(
       option("latest", `Latest ${supply.value}-supply calibration`),
+      ...(hasLast ? [option("last", lastText)] : []),
       option("entered", "Values typed below"),
       ...saved.map((c) => option(c.file_name, describe(c))),
     );
@@ -77,4 +101,21 @@ function initCalibrationPicker(form, onChange) {
     window.open("calibration.html", "fmr-calibration", "width=1100,height=800");
   });
   return refresh();
+}
+
+/**
+ * Say where a page's starting settings came from, and wire its Reset button.
+ * @param {object} defaults  the page's defaults response
+ * @param {(settings: object) => void} reset  refills the form from settings
+ */
+function initSettingsSource(defaults, reset) {
+  const text = document.getElementById("settings-source");
+  text.textContent = defaults.settings_note ||
+    (defaults.settings_source === "last_run"
+      ? "Starting from the settings of the last run."
+      : "Starting from the built-in default settings.");
+  document.getElementById("reset-settings").addEventListener("click", () => {
+    reset(defaults.built_in_settings);
+    text.textContent = "Built-in default settings (remembered once a run starts).";
+  });
 }

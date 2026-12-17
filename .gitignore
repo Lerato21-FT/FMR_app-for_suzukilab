@@ -9,3 +9,4 @@ artifacts/
 src/web/vendor/
 data/
 .DS_Store
+.state/
