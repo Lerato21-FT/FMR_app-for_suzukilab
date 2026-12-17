@@ -111,10 +111,42 @@
               <small id="tc-hint" class="muted">Wait per step must be ≥ <output class="min-wait">…</output> (3 τ)</small></label>
             <label>Sensitivity (full scale)
               <select name="lockin.sensitivity_index" data-type="int"></select></label>
+            <label>Reserve
+              <select name="lockin.reserve">
+                <option value="auto">Auto (as LabVIEW)</option>
+                <option value="low_noise">Low Noise</option>
+                <option value="normal">Normal</option>
+                <option value="high_reserve">High Reserve</option>
+              </select></label>
+            <label>Input
+              <select name="lockin.input_source">
+                <option value="A">A</option>
+                <option value="A-B">A−B</option>
+              </select></label>
+            <label>Coupling
+              <select name="lockin.input_coupling">
+                <option value="AC">AC</option>
+                <option value="DC">DC</option>
+              </select></label>
+            <label>Shield ground
+              <select name="lockin.input_ground">
+                <option value="float">Float</option>
+                <option value="ground">Ground</option>
+              </select></label>
+            <label>Line notch filters
+              <select name="lockin.line_filter">
+                <option value="none">None</option>
+                <option value="line">Line</option>
+                <option value="line_2x">2× line</option>
+                <option value="both">Both</option>
+              </select></label>
+            <label><input name="lockin.auto_phase" type="checkbox"> Auto-phase at the start of the run</label>
             <label>Modulation field (Oe rms) <input name="modulation_field_oe_rms" type="number" step="any"></label>
             <label>Modulation H scale (Oe/V rms) <input name="calibration.modulation_oe_per_volt" type="number" step="any"></label>
           </div>
           <p class="muted">Sine drive the run will use: <output id="sine-drive">…</output></p>
+          <p class="muted">The defaults are what the LabVIEW VI used. Auto Reserve and auto-phase run once, at the
+            start of the run, with the modulation and RF on and the field at 0 V.</p>
         </fieldset>
       </div>
 

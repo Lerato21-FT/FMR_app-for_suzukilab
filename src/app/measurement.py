@@ -37,6 +37,7 @@ from app.sr830_tables import (
     TIME_CONSTANTS,
     TIME_CONSTANTS_PER_STEP,
     min_step_wait_ms,
+    time_constant_s,
 )
 from app.storage import SweepStore, sweep_relative_path
 from app.sweep_plan import aux_step_v, plan_sweeps
@@ -48,6 +49,9 @@ logger = logging.getLogger(__name__)
 _MAX_KEPT_RUNS = 20
 #: Mode name used with the shared :class:`RunGuard`.
 LOCKIN_MODE = "lock-in"
+#: Time constants the lock-in output settles, after the modulation turns on,
+#: before Auto Reserve and auto-phase (12 dB/oct: within 0.05 % by 10 tau).
+AUTO_SETTLE_TIME_CONSTANTS = 10
 
 
 class RunSettingsError(ValueError):
@@ -419,6 +423,8 @@ class MeasurementRunner:
                 settings.modulation_field_oe_rms, settings.calibration
             )
         )
+        if index == 0:
+            self._run_lockin_autos(lab, settings)
 
         reached = magnet.ramp_to(
             plan.begin_v,
@@ -458,6 +464,23 @@ class MeasurementRunner:
                 count = len(run.unsaved)
             run.set_sweep(index, point_count=count)
         return SweepState.COMPLETE
+
+    def _run_lockin_autos(self, lab: Lab, settings: RunSettings) -> None:
+        """Run Auto Reserve, then auto-phase, if chosen (once per run).
+
+        As in the LabVIEW VI, they run at the start, with the modulation on;
+        here RF is on too and the field is at 0 V, below any resonance. The
+        output is first left to settle for ``AUTO_SETTLE_TIME_CONSTANTS``.
+        """
+        lockin = settings.lockin
+        if lockin.reserve != "auto" and not lockin.auto_phase:
+            return
+        tau_s = time_constant_s(lockin.time_constant_index)
+        self._sleep(AUTO_SETTLE_TIME_CONSTANTS * tau_s)
+        if lockin.reserve == "auto":
+            lab.lockin.auto_reserve()
+        if lockin.auto_phase:
+            lab.lockin.auto_phase()
 
     @staticmethod
     def _read_remanence(lab: Lab, settings: RunSettings) -> tuple[float, float]:

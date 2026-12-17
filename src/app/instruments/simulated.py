@@ -59,6 +59,9 @@ class _State:
     #: Where the Hall probe is: below the sample (as in measurements) or at
     #: the sample position (centre, during a calibration).
     probe_position: str = "below"
+    #: Lock-in and RF commands in the order given, e.g. "SLVL 0.384",
+    #: "RF on", "ARSV", "APHS", "SNAP" (tests check the run's sequence).
+    command_log: list[str] = field(default_factory=list)
 
     def field_oe(self) -> float:
         return aux_voltage_to_field_oe(
@@ -80,10 +83,20 @@ class SimulatedLockIn:
     def configure(self, settings: LockInSettings) -> None:
         """Accept settings and turn the modulation off."""
         del settings
+        self._state.command_log.append("configure")
         self._state.sine_v = SR830_MIN_SINE_V
+
+    def auto_reserve(self) -> None:
+        """Record an Auto Reserve (the simulation has no reserve)."""
+        self._state.command_log.append("ARSV")
+
+    def auto_phase(self) -> None:
+        """Record an auto-phase (the simulated phase is fixed)."""
+        self._state.command_log.append("APHS")
 
     def set_sine_amplitude(self, volts_rms: float) -> None:
         """Set the simulated modulation drive."""
+        self._state.command_log.append(f"SLVL {volts_rms:.3f}")
         self._state.sine_v = volts_rms
 
     def set_aux_output(self, channel: int, volts: float) -> None:
@@ -97,6 +110,7 @@ class SimulatedLockIn:
     def read_signal(self) -> tuple[float, float]:
         """Return a derivative-Lorentzian X signal plus noise, and the phase."""
         state = self._state
+        state.command_log.append("SNAP")
         sample = state.sample
         rng = state.rng
         noise = rng.gauss(0.0, sample.noise_v)
@@ -169,6 +183,7 @@ class SimulatedRFSource:
 
     def set_output(self, enabled: bool) -> None:
         """Turn the simulated RF on or off."""
+        self._state.command_log.append("RF on" if enabled else "RF off")
         self._state.rf_on = enabled
 
 

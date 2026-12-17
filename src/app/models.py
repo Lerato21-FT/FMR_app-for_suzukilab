@@ -30,6 +30,16 @@ FrequencyMode = Literal["list", "range"]
 #: How the lock-in field window is entered: a range centred on the Kittel
 #: guess, or start and stop fields.
 FieldMode = Literal["centered", "start_stop"]
+#: SR830 dynamic reserve: Auto Reserve, or a fixed RMOD mode.
+LockInReserve = Literal["auto", "high_reserve", "normal", "low_noise"]
+#: SR830 voltage input (ISRC 0 or 1).
+LockInInputSource = Literal["A", "A-B"]
+#: SR830 input coupling (ICPL 0 or 1).
+LockInCoupling = Literal["AC", "DC"]
+#: SR830 input shield grounding (IGND 0 or 1).
+LockInGround = Literal["float", "ground"]
+#: SR830 line notch filters (ILIN 0-3).
+LockInLineFilter = Literal["none", "line", "line_2x", "both"]
 
 
 def expand_frequency_range(start: float, stop: float, step: float) -> list[float]:
@@ -197,6 +207,22 @@ class LockInSettings(StrictModel):
     )
     sensitivity_index: int = Field(
         17, ge=0, le=26, description="SR830 SENS index (17 = 1 mV)."
+    )
+    # The defaults below are what the LabVIEW VI left the SR830 in: the NI
+    # driver's Auto Reserve and auto-phase, and the input after its reset.
+    reserve: LockInReserve = Field(
+        "auto",
+        description="'auto': Auto Reserve (ARSV) once per run with the "
+        "modulation on; otherwise a fixed RMOD mode.",
+    )
+    input_source: LockInInputSource = Field("A", description="ISRC: A or A-B.")
+    input_coupling: LockInCoupling = Field("AC", description="ICPL: AC or DC.")
+    input_ground: LockInGround = Field("float", description="IGND: float or ground.")
+    line_filter: LockInLineFilter = Field(
+        "none", description="ILIN: none, line, line_2x or both notch filters."
+    )
+    auto_phase: bool = Field(
+        True, description="Auto-phase (APHS) once per run with modulation and RF on."
     )
 
 

@@ -111,6 +111,12 @@ class SimulatedMagnetLockIn:
         """Accept settings (unused in VNA mode)."""
         del settings
 
+    def auto_reserve(self) -> None:
+        """Do nothing: VNA mode never reads the lock-in signal."""
+
+    def auto_phase(self) -> None:
+        """Do nothing: VNA mode never reads the lock-in signal."""
+
     def set_sine_amplitude(self, volts_rms: float) -> None:
         """Accept a sine amplitude (unused in VNA mode)."""
         del volts_rms

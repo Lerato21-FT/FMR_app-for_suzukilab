@@ -65,7 +65,18 @@ class LockIn(Protocol):
         ...
 
     def configure(self, settings: LockInSettings) -> None:
-        """Apply reference, filter and sensitivity settings (modulation off)."""
+        """Apply reference, input, filter, reserve and sensitivity settings.
+
+        Leaves the modulation off.
+        """
+        ...
+
+    def auto_reserve(self) -> None:
+        """Run Auto Reserve and return once it has finished."""
+        ...
+
+    def auto_phase(self) -> None:
+        """Run auto-phase and return once it has finished."""
         ...
 
     def set_sine_amplitude(self, volts_rms: float) -> None:
